@@ -265,7 +265,7 @@ function navItem(page, text, symbol, count) {
 }
 function render() {
   const u = state.user;
-  $('app').innerHTML = '<header class="app-header"><div class="brand"><img src="/assets/logo.jpg" alt="NCSC seal">' +
+  $('app').innerHTML = '<header class="app-header"><div class="brand"><img src="/assets/ncsc-official-logo.jpg" alt="NCSC seal">' +
     '<div><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong></div></div>' +
     '<div class="header-right"><span>Document Routing &amp; Tracking · Region I</span><span class="department-chip">' + esc(u.department) + ' workspace</span></div></header>' +
     '<div class="workspace"><aside class="sidebar"><div class="sidebar-navigation"><p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation">' +
