@@ -267,7 +267,7 @@ function render() {
   const u = state.user;
   $('app').innerHTML = '<header class="app-header"><div class="brand"><img src="/assets/ncsc-official-logo.jpg" alt="NCSC seal">' +
     '<div><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong></div></div>' +
-    '<div class="header-right"><span>Document Routing &amp; Tracking · Region I</span><span class="department-chip">' + esc(u.department) + ' workspace</span></div></header>' +
+    '<div class="header-right"><div class="workspace-title"><strong>NCSC RO1</strong><span>Document Routing and Records System</span></div><span class="department-chip">' + esc(u.department) + ' workspace</span></div></header>' +
     '<div class="workspace"><aside class="sidebar"><div class="sidebar-navigation"><p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation">' +
     navItem('dashboard', 'Dashboard', 'grid') + navItem('documents', editor() ? 'Document register' : 'Assigned documents', 'file', state.rows.filter(inYear).length) +
     (u.role==='staff'?'<button class="nav-item '+(state.page==='documents'&&state.inboxScope==='personal'?'active':'')+'" data-inbox-scope="personal">'+icon('user')+'My assignments<span class="count">'+state.rows.filter(r=>inYear(r)&&inInbox(r,'personal')).length+'</span></button><button class="nav-item '+(state.page==='documents'&&state.inboxScope==='department'?'active':'')+'" data-inbox-scope="department">'+icon('folder')+'Department inbox<span class="count">'+state.rows.filter(r=>inYear(r)&&inInbox(r,'department')).length+'</span></button>':'')+
@@ -291,6 +291,12 @@ function render() {
   else renderDocuments();
 }
 function pageHeading(title, subtitle, actionsMarkup = '') {
+  if (title === 'Dashboard') {
+    return '<div class="page-heading dashboard-heading"><div class="dashboard-heading-main"><span class="dashboard-heading-icon" aria-hidden="true">' + icon('grid') +
+      '</span><div><h1>' + esc(title) + '</h1><p class="dashboard-welcome">Welcome to the NCSC RO1 Document Routing and Records System</p>' +
+      '<p class="dashboard-department">' + esc(subtitle) + '</p></div></div><div class="tools">' + actionsMarkup +
+      '</div></div><p class="breadcrumb dashboard-breadcrumb">NCSC RO1 / ' + esc(title) + '</p>';
+  }
   return '<p class="breadcrumb">NCSC RO1 / ' + esc(title) + '</p><div class="page-heading"><div><h1>' + esc(title) +
     '</h1><p>' + esc(subtitle) + '</p></div><div class="tools">' + actionsMarkup + '</div></div>';
 }

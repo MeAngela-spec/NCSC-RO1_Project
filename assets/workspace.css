@@ -552,3 +552,117 @@
     body[data-workspace] .stats { gap: 9px; }
   }
 }
+
+/* Approved reference: two-line workspace title and dashboard heading.
+   Decorative screen-only geometry; no changes to the login or print output. */
+@media screen {
+  body[data-workspace] .workspace-title {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    position: relative;
+    z-index: 1;
+    line-height: 1.2;
+    color: #101f42;
+  }
+  body[data-workspace] .workspace-title strong {
+    font-size: 25px;
+    letter-spacing: -.035em;
+    font-weight: 800;
+  }
+  body[data-workspace] .workspace-title span {
+    font-size: 17px;
+    font-weight: 400;
+    line-height: 1.35;
+    color: #14234b;
+  }
+  body[data-workspace] .dashboard-heading { margin-bottom: 4px; }
+  body[data-workspace] .dashboard-heading-main {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    min-width: 0;
+  }
+  body[data-workspace] .dashboard-heading-icon {
+    width: 54px;
+    height: 54px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    background: linear-gradient(145deg,#e6efff,#cbdcf8);
+    color: #1152bd;
+    box-shadow: 0 3px 7px #153a7917,inset 0 1px 0 #fff9;
+  }
+  body[data-workspace] .dashboard-heading-icon svg {
+    width: 29px;
+    height: 29px;
+    fill: currentColor;
+    stroke: none;
+  }
+  body[data-workspace] .dashboard-heading h1 { font-size: 30px; line-height: 1.15; }
+  body[data-workspace] .dashboard-heading .dashboard-welcome {
+    font-size: 14px;
+    color: #465a80;
+    margin-top: 3px;
+    line-height: 1.4;
+  }
+  body[data-workspace] .dashboard-heading .dashboard-department {
+    font-size: 12px;
+    color: #52627f;
+    margin-top: 2px;
+    line-height: 1.4;
+  }
+  body[data-workspace] .dashboard-breadcrumb {
+    margin: 0 0 15px;
+    font-size: 11px;
+    text-align: right;
+  }
+  @media (min-width: 801px) {
+    body[data-workspace] .app-header {
+      background:
+        linear-gradient(150deg,#12336d,#102b5b) left/var(--workspace-sidebar) 100% no-repeat,
+        linear-gradient(156deg,transparent 46%,#e3ebfa 46%,#eaf0fc 55%,#f7f9fe 55%,#f7f9fe 58%,#e2ebfb 58%,#f5f8fd 70%,transparent 70%),
+        linear-gradient(115deg,#f7f9fe,#fff 85%);
+    }
+    body[data-workspace] .header-right {
+      position: relative;
+      isolation: isolate;
+      align-self: stretch;
+      padding-left: 57px;
+    }
+    body[data-workspace] .header-right::before {
+      content: "";
+      pointer-events: none;
+      position: absolute;
+      z-index: -1;
+      inset: 0 auto 0 0;
+      width: 49px;
+      background: linear-gradient(145deg,#071a3d 0%,#0e2d65 38%,#a82043 39%,#e11c35 66%,#e11c35);
+      clip-path: polygon(0 0,100% 0,0 100%);
+    }
+    body[data-workspace] .header-right .department-chip { position: relative; z-index: 1; }
+  }
+  @media (min-width: 801px) and (max-width: 1100px) {
+    body[data-workspace] .header-right { padding-left: 43px; }
+    body[data-workspace] .header-right::before { width: 36px; }
+    body[data-workspace] .workspace-title strong { font-size: 21px; }
+    body[data-workspace] .workspace-title span { font-size: 14px; }
+  }
+  @media (max-width: 800px) {
+    body[data-workspace] .app-header { flex-wrap: wrap; }
+    body[data-workspace] .header-right { width: 100%; justify-content: space-between; padding: 0; gap: 10px; }
+    body[data-workspace] .workspace-title strong { color: white; font-size: 21px; }
+    body[data-workspace] .workspace-title span { color: #e4edff; font-size: 13px; }
+    body[data-workspace] .header-right > .department-chip { display: inline-flex; flex: none; }
+    body[data-workspace] .dashboard-heading-main { gap: 10px; }
+    body[data-workspace] .dashboard-heading-icon { width: 45px; height: 45px; border-radius: 10px; }
+    body[data-workspace] .dashboard-heading-icon svg { width: 24px; height: 24px; }
+    body[data-workspace] .dashboard-heading h1 { font-size: 26px; }
+    body[data-workspace] .dashboard-heading .dashboard-welcome { font-size: 13px; }
+  }
+  @media (max-width: 520px) {
+    body[data-workspace] .header-right { flex-wrap: wrap; }
+    body[data-workspace] .dashboard-breadcrumb { text-align: left; }
+  }
+}
