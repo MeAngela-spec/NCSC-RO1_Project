@@ -45,3 +45,6 @@
   fields, names, values, validation and change/input events used by the application.
   New controls must work with keyboard navigation and reduced-motion preferences.
 - Keep all UI assets local so the office LAN workspace needs no internet or CDN.
+- Keep the desktop workspace frame within the viewport. Scroll lower record,
+  source and account lists independently; retain an accessible small-screen and
+  high-zoom fallback. Workspace Back buttons restore department and filter context.

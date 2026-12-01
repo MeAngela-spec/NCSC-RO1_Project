@@ -10,6 +10,9 @@ flows, NCSC assets, routing-slip template and sample files are retained.
 The workspace uses soft NCSC gradients, accented summaries, accessible searchable
 choices and calendar pickers. All styles and controls are bundled locally.
 The separate login design and official print templates are preserved.
+Desktop workspaces keep headings, summaries and filters visible while the lower
+record/source/account list scrolls. Back restores the previous workspace view,
+including its department and filters. Import remains available in the top toolbar.
 
 - Individual staff logins, personal/shared document access and grouped accounts.
 - Persistent department registration and permanent archived-login removal that

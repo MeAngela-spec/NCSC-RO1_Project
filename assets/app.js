@@ -7,7 +7,7 @@ const state = {
   user: null, csrf: '', collections: [], rows: [], deleted: [], record: null, editing: false,
   page: new URLSearchParams(location.search).get('page') === 'documents' ? 'documents' : 'dashboard', settingsOpen: false, collection: '', query: '', status: '', draft: null, dirty: false,
   selected: new Set(), selecting: false, deletedSelected: new Set(), deletedSelecting: false,
-  importSelected: new Set(), importSelecting: false, departmentsOpen: false, department: '', departments: [], directory: [], inboxScope:'all', year:''
+  navigation: [], importSelected: new Set(), importSelecting: false, departmentsOpen: false, department: '', departments: [], directory: [], inboxScope:'all', year:''
 };
 const departments = {ORD:'Office of the Regional Director', AFS:'Administrative and Finance Section', OPS:'Operations'};
 const mappingLabels = {
@@ -24,6 +24,7 @@ const actionTakenOptions = ['Acknowledged receipt', 'Under review', 'Coordinated
   'Prepared response', 'Submitted required document', 'Forwarded for approval', 'Filed', 'Completed'];
 const shapes = {
   settings:'<path d="m9 3-.5 3-2 1-2.8-1-2 3 2.3 2v2L1.7 15l2 3 2.8-1 2 1 .5 3h4l.5-3 2-1 2.8 1 2-3-2.3-2v-2l2.3-2-2-3-2.8 1-2-1-.5-3z"/><circle cx="11" cy="12" r="3"/>',
+  back:'<path d="m12 5-7 7 7 7M5 12h15"/>',
   chevron:'<path d="m9 5 7 7-7 7"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   file:'<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
@@ -83,9 +84,6 @@ function updateCommentVisibility() {
   const index=draft.columns.indexOf(draft.mappings.status),input=form.elements['cell'+index];
   const status=input?canonicalStatus(formCell(form,index)):canonicalStatus(state.draft?.[draft.mappings.status]);
   section.hidden=status!=='For Comment'&&!(form.elements.commentText?.value||draft.comment_text);
-}
-function importDropHint() {
-  return '<label class="file-drop import-drop-hint">'+icon('upload')+'<span><strong>Drop a file to import</strong><small>Or choose a file · Review its contents before importing · Up to 25 MB</small></span><input type="file" data-launch-import aria-label="Choose a file to import"><span class="drop-selection" aria-live="polite"></span></label>';
 }
 document.addEventListener('change',e=>{
   if(e.target.matches('[data-year-filter]')){state.year=e.target.value;state.collection='';render();return;}
@@ -263,11 +261,27 @@ function navItem(page, text, symbol, count) {
     '" data-page="' + page + '"' + (active ? ' aria-current="page"' : '') + '>' +
     icon(symbol) + text + (count !== undefined ? '<span class="count">' + count + '</span>' : '') + '</button>';
 }
+const workspaceRouteKeys = ['page','department','inboxScope','collection','query','status','year','settingsOpen','departmentsOpen'];
+function workspaceRoute() {
+  return Object.fromEntries(workspaceRouteKeys.map(key=>[key,state[key]]));
+}
+function navigateWorkspace(changes) {
+  const current=workspaceRoute(), next={...current,...changes};
+  if (['page','department','inboxScope','collection'].some(key=>current[key]!==next[key])) {
+    state.navigation.push(current);
+    if (state.navigation.length>50) state.navigation.shift();
+  }
+  Object.assign(state,next);render();
+}
+function backWorkspace() {
+  Object.assign(state,state.navigation.pop()||{page:'dashboard',department:'',inboxScope:'all',collection:'',query:'',status:''});
+  render();
+}
 function render() {
   const u = state.user;
   $('app').innerHTML = '<header class="app-header"><div class="brand"><img src="/assets/ncsc-official-logo.jpg" alt="NCSC seal">' +
     '<div><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong></div></div>' +
-    '<div class="header-right"><div class="workspace-title"><strong>NCSC RO1</strong><span>Document Routing and Records System</span></div><span class="department-chip">' + esc(u.department) + ' workspace</span></div></header>' +
+    '<div class="header-right"><div class="workspace-title"><strong>Document Routing &amp; Tracking System</strong></div><span class="department-chip">' + esc(u.department) + ' workspace</span></div></header>' +
     '<div class="workspace"><aside class="sidebar"><div class="sidebar-navigation"><p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation">' +
     navItem('dashboard', 'Dashboard', 'grid') + navItem('documents', editor() ? 'Document register' : 'Assigned documents', 'file', state.rows.filter(inYear).length) +
     (u.role==='staff'?'<button class="nav-item '+(state.page==='documents'&&state.inboxScope==='personal'?'active':'')+'" data-inbox-scope="personal">'+icon('user')+'My assignments<span class="count">'+state.rows.filter(r=>inYear(r)&&inInbox(r,'personal')).length+'</span></button><button class="nav-item '+(state.page==='documents'&&state.inboxScope==='department'?'active':'')+'" data-inbox-scope="department">'+icon('folder')+'Department inbox<span class="count">'+state.rows.filter(r=>inYear(r)&&inInbox(r,'department')).length+'</span></button>':'')+
@@ -284,7 +298,7 @@ function render() {
     '</div></div></nav></div><div class="sidebar-bottom">'+
     '<div class="profile"><span class="avatar">'+esc(u.department)+'</span><div><strong title="'+esc(u.name)+'">'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.department)+'</small></div></div>'+
     '<button class="nav-item logout-item" data-action="logout">'+icon('logout')+'Log out</button>'+
-    '</div></aside><main class="content" id="content"></main></div>';
+    '</div></aside><main class="content" id="content" data-page="' + esc(state.page) + '"></main></div>';
   if (state.page === 'dashboard') renderDashboard();
   else if (state.page === 'imports') renderImports();
   else if (state.page === 'accounts') renderAccounts();
@@ -293,12 +307,12 @@ function render() {
 function pageHeading(title, subtitle, actionsMarkup = '') {
   if (title === 'Dashboard') {
     return '<div class="page-heading dashboard-heading"><div class="dashboard-heading-main"><span class="dashboard-heading-icon" aria-hidden="true">' + icon('grid') +
-      '</span><div><h1>' + esc(title) + '</h1><p class="dashboard-welcome">Welcome to the NCSC RO1 Document Routing and Records System</p>' +
+      '</span><div><h1>' + esc(title) + '</h1>' +
       '<p class="dashboard-department">' + esc(subtitle) + '</p></div></div><div class="tools">' + actionsMarkup +
       '</div></div><p class="breadcrumb dashboard-breadcrumb">NCSC RO1 / ' + esc(title) + '</p>';
   }
   return '<p class="breadcrumb">NCSC RO1 / ' + esc(title) + '</p><div class="page-heading"><div><h1>' + esc(title) +
-    '</h1><p>' + esc(subtitle) + '</p></div><div class="tools">' + actionsMarkup + '</div></div>';
+    '</h1><p>' + esc(subtitle) + '</p></div><div class="tools">' + actionsMarkup + '<button type="button" class="btn page-back" data-action="pageback" aria-label="Back to previous page" title="Back to previous page">'+icon('back')+'Back</button></div></div>';
 }
 function statsMarkup() {
   const rows = state.rows.filter(r=>inYear(r)&&(state.page!=='documents'||inDepartment(r,state.department)&&inInbox(r)));
@@ -321,7 +335,7 @@ function renderDashboard() {
   if (unassigned) summaries.push({code:'__unassigned__',name:'Awaiting department assignment',count:unassigned});
   $('content').innerHTML = pageHeading('Dashboard', departmentName(state.user.department),
     yearFilter()+(editor() ? button('New document', 'new', '', 'plus') + button('Import file', 'import', 'primary', 'upload') : button('Refresh', 'refresh', '', 'refresh'))) +
-    statsMarkup() + '<section class="card"><div class="card-head"><div><h2>Department summary</h2><small>Open a department to view its documents.</small></div>' +
+    statsMarkup() + '<section class="card workspace-panel department-panel"><div class="card-head"><div><h2>Department summary</h2><small>Open a department to view its documents.</small></div>' +
     button('View register', 'register', 'link') + '</div>' +
     '<div class="department-summary-grid">'+summaries.map(d=>'<button type="button" class="department-summary" data-department="'+esc(d.code)+'" aria-label="'+esc(d.code==='__unassigned__'?'Unassigned documents':d.code+' Documents')+' — '+d.count+'">'+
       '<span class="stat-icon">'+icon('folder')+'</span><span class="department-summary-copy"><strong>'+esc(d.code==='__unassigned__'?'Unassigned documents':d.code+' Documents')+'</strong><small>'+esc(d.name)+'</small></span><span class="department-total">'+d.count+'</span>'+icon('chevron')+'</button>').join('')+'</div>'+
@@ -330,7 +344,7 @@ function renderDashboard() {
 function renderStaffDashboard() {
   const sections=[['personal','My assignments','Documents assigned specifically to your account.'],['department','Department inbox','Shared documents with no specific staff assignment.']];
   $('content').innerHTML=pageHeading('Dashboard',departmentName(state.user.department),yearFilter()+button('Refresh','refresh','','refresh'))+statsMarkup()+
-    '<div class="staff-inboxes">'+sections.map(([scope,title,description])=>{
+    '<div class="staff-inboxes workspace-panel">'+sections.map(([scope,title,description])=>{
       const rows=state.rows.filter(r=>inYear(r)&&inInbox(r,scope));
       return '<section class="card"><div class="card-head"><div><h2>'+title+' <span class="inbox-total">'+rows.length+'</span></h2><small>'+description+'</small></div><button class="btn link" data-inbox-scope="'+scope+'">View all</button></div>'+
         '<div class="inbox-summary"><span>'+rows.filter(r=>r.is_new).length+' new · '+rows.filter(r=>statusOf(r)==='Pending').length+' pending · '+rows.filter(r=>statusOf(r)==='Completed').length+' completed</span></div>'+
@@ -374,7 +388,7 @@ function renderDocuments() {
     button('Refresh', 'refresh', '', 'refresh');
   $('content').innerHTML = pageHeading(title, deleted ? 'Restore documents, or permanently delete them with administrator access.' :
     state.department ? departmentName(state.department) : 'Review, route, and track correspondence across the regional office.', actionsMarkup) +
-    (!deleted ? statsMarkup()+(editor()?importDropHint():'') : '') + '<section class="card">' +
+    (!deleted ? statsMarkup() : '') + '<section class="card workspace-panel records-panel">' +
     '<div class="card-head"><div><h2>' + (deleted ? 'Recently deleted' : 'Tracking matrix') +
     '</h2><small>Standard tracking fields stay in a fixed order. Additional imported fields follow.</small></div><div class="tools">' +
     ((deleted ? state.deleted : state.rows).length ? button(isSelecting() ? 'Done selecting' : 'Select documents', 'selectmode', isSelecting() ? 'primary' : '', 'file') +
@@ -384,7 +398,7 @@ function renderDocuments() {
       '<select id="collectionFilter" aria-label="Filter worksheet">' + opts([['', 'All worksheets'], ...worksheets.map(c => [c.id, c.name])], state.collection) + '</select>' +
       yearFilter()+'<select id="statusFilter" aria-label="Filter status">' + opts([['', 'All statuses'], ...statuses, ['__other__','Other statuses']], state.status) +
       '</select>' + button('Refresh', 'refresh', '', 'refresh') + button('Clear', 'clear', 'link') + '</div>' +
-      '<div id="selectionBar"></div><div class="table-wrap"><table id="matrix"><thead id="matrixHead"></thead><tbody id="rows"></tbody></table></div>' +
+      '<div id="selectionBar"></div><div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable tracking matrix"><table id="matrix"><thead id="matrixHead"></thead><tbody id="rows"></tbody></table></div>' +
       '<div class="table-foot"><span id="rowCount"></span><span>Scroll horizontally to view all columns</span></div>' : emptyMarkup(deleted)) + '</section>';
   if ($('search')) {
     drawRows();
@@ -444,7 +458,7 @@ function renderImports() {
   const available=new Set(collections.map(c=>c.id));
   for (const id of state.importSelected) if (!available.has(id)) state.importSelected.delete(id);
   $('content').innerHTML = pageHeading('Imported files', 'Manage the worksheets and tables added to the register.',
-    button('Import file', 'import', 'primary', 'upload')) + importDropHint()+'<section class="card">' +
+    button('Import file', 'import', 'primary', 'upload')) + '<section class="card workspace-panel imports-panel">' +
     (collections.length ? '<div class="card-head"><div><h2>Source worksheets</h2><small>Delete a worksheet to move its active documents to Deleted documents. Source files and history are retained.</small></div>'+button(state.importSelecting?'Done selecting':'Select files','selectimports',state.importSelecting?'primary':'','file')+'</div>'+
       (state.importSelecting?'<div class="selection-instructions"><span>Click a source card to select it.</span>'+button('Select all','selectallimports','link')+'</div>':'')+
       (state.importSelected.size?'<div class="print-tray"><div class="tray-summary"><strong>'+state.importSelected.size+' source(s) selected</strong><span>'+collections.filter(c=>state.importSelected.has(c.id)).reduce((sum,c)=>sum+c.count,0)+' active documents</span></div><div class="tools">'+button('Delete selected','deleteimports','danger','trash')+button('Clear selection','clearimports','link')+'</div></div>':'')+
@@ -572,10 +586,8 @@ async function confirmImport(buttonEl) {
   buttonEl.textContent = 'Importing…';
   try {
     const result = await api('/api/import', {token: importPreview.token, datasets});
-    state.collection = result.collections[0];
-    state.page = 'documents'; state.query = ''; state.status = '';state.department='';
     $('dialog').close();
-    await loadData(); render();
+    await loadData();navigateWorkspace({collection:result.collections[0],page:'documents',query:'',status:'',department:'',inboxScope:'all'});
     toast('Import complete. Open a document to review or route it.');
   } catch (err) {
     buttonEl.disabled = false; buttonEl.textContent = 'Import selected content'; throw err;
@@ -885,8 +897,8 @@ function renderNewDocument() {
     try {
       captureNewDocument();
       const result=await api('/api/new',{collection:collection?.id,cells:draft.cells,comment_text:draft.comment_text||'',assigned_user_id:draft.assigned_user_id,source_token:draft.source?.token,source_row:draft.sourceRow});
-      state.dirty=false;state.newDraft=null;state.page='documents';state.collection=result.collection;state.department='';
-      await loadData();render();await openRecord(result.id);toast('Document registered.');
+      state.dirty=false;state.newDraft=null;
+      await loadData();navigateWorkspace({page:'documents',collection:result.collection,department:'',inboxScope:'all',query:'',status:''});await openRecord(result.id);toast('Document registered.');
     } catch(error) {showError(error);e.submitter.disabled=false;}
   };
 }
@@ -1046,7 +1058,7 @@ async function renderAccounts() {
   if (accountDepartment && !codes.includes(accountDepartment)) accountDepartment='';
   $('content').innerHTML = pageHeading('Account management', 'Manage individual staff accounts, department membership, and access.',
     button('Add new department','adddepartment','','folder')+button('Add staff account', 'addaccount', 'primary', 'plus')) +
-    '<section class="card"><div class="card-head"><div><h2>Office accounts</h2><small>Archive staff accounts to remove access while preserving document history.</small></div></div>' +
+    '<section class="card workspace-panel accounts-panel"><div class="card-head"><div><h2>Office accounts</h2><small>Archive staff accounts to remove access while preserving document history.</small></div></div>' +
     '<div class="account-scopes" role="group" aria-label="Account list"><button type="button" data-account-scope="current" aria-pressed="'+!archived+'">Current accounts <span>'+currentCount+'</span></button>' +
     '<button type="button" data-account-scope="archived" aria-pressed="'+archived+'">Archived accounts <span>'+(accounts.length-currentCount)+'</span></button></div>' +
     '<div class="filters"><label class="search">'+icon('search')+'<input type="search" id="accountSearch" aria-label="Search accounts" placeholder="Search name or username…" value="'+esc(accountQuery)+'"></label>'+
@@ -1231,12 +1243,11 @@ document.addEventListener('click', async e => {
   try {
     if (target.dataset.removeSelected) {documentSelection().delete(target.dataset.removeSelected);drawRows();return;}
     if (target.dataset.department) {
-      state.inboxScope=state.user.role==='staff'?'department':'all';
-      state.department=target.dataset.department;state.departmentsOpen=true;state.page='documents';state.query='';state.status='';state.collection='';render();return;
+      navigateWorkspace({inboxScope:state.user.role==='staff'?'department':'all',department:target.dataset.department,departmentsOpen:true,page:'documents',query:'',status:'',collection:''});return;
     }
     if (target.dataset.deleteImport) return deleteImportedSources([target.dataset.deleteImport]);
     if (target.dataset.inboxScope) {
-      state.inboxScope=target.dataset.inboxScope;state.department='';state.page='documents';state.collection='';state.status='';state.query='';render();return;
+      navigateWorkspace({inboxScope:target.dataset.inboxScope,department:'',page:'documents',collection:'',status:'',query:''});return;
     }
     if (target.dataset.reveal) {
       const input = target.closest('form').elements[target.dataset.reveal];
@@ -1247,13 +1258,10 @@ document.addEventListener('click', async e => {
       return;
     }
     if (target.dataset.page) {
-      state.inboxScope='all';
-      state.page = target.dataset.page; if (['accounts','deleted'].includes(state.page)) state.settingsOpen=true; state.query = ''; state.status = ''; state.collection = '';state.department='';
-      render(); return;
+      navigateWorkspace({inboxScope:'all',page:target.dataset.page,settingsOpen:['accounts','deleted'].includes(target.dataset.page)||state.settingsOpen,query:'',status:'',collection:'',department:''});return;
     }
     if (target.hasAttribute('data-status')) {
-      if (state.page!=='documents') {state.department='';state.inboxScope='all';}
-      state.status = target.dataset.status; state.page = 'documents'; state.collection = ''; render(); return;
+      navigateWorkspace({department:state.page==='documents'?state.department:'',inboxScope:state.page==='documents'?state.inboxScope:'all',status:target.dataset.status,page:'documents',collection:''});return;
     }
     if (target.dataset.record) return await openRecord(target.dataset.record);
     if (target.dataset.editRecord) return await openRecord(target.dataset.editRecord, 'details', true);
@@ -1264,7 +1272,7 @@ document.addEventListener('click', async e => {
       return renderRecord(target.dataset.tab);
     }
     if (target.dataset.source) {
-      state.collection = target.dataset.source; state.page = 'documents'; state.query = ''; state.status = '';state.department=''; render(); return;
+      navigateWorkspace({collection:target.dataset.source,page:'documents',query:'',status:'',department:'',inboxScope:'all'});return;
     }
     if (target.dataset.map) return mappingDialog(target.dataset.map);
     if (target.dataset.editAccount) return editAccount(target.dataset.editAccount);
@@ -1280,6 +1288,7 @@ document.addEventListener('click', async e => {
       return recoveryCodes({[account.username]:result.recovery_code});
     }
     switch (target.dataset.action) {
+      case 'pageback': backWorkspace();break;
       case 'departments':
         state.departmentsOpen=!state.departmentsOpen;$('departmentsMenu').hidden=!state.departmentsOpen;target.setAttribute('aria-expanded',state.departmentsOpen);break;
       case 'settings':
@@ -1295,7 +1304,7 @@ document.addEventListener('click', async e => {
       case 'logout':
         await api('/api/logout', {}); state.selected.clear(); state.selecting=false; state.collection = ''; state.page = 'dashboard'; state.settingsOpen = false;
         state.department='';state.departmentsOpen=false;state.deletedSelected.clear();state.importSelected.clear();state.deletedSelecting=false;state.importSelecting=false;
-        state.inboxScope='all';state.year='';
+        state.inboxScope='all';state.year='';state.navigation=[];
         accountScope='current';accountDepartment='';accountQuery='';expandedAccountDepartments.clear();
         $('dialog').close(); await start(); break;
       case 'forgot': forgotPassword(); break;
@@ -1305,7 +1314,7 @@ document.addEventListener('click', async e => {
           Object.entries(codes).map(([name, code]) => name + '\n' + code).join('\n\n'));
         break;
       }
-      case 'register': state.page = 'documents';state.department='';state.collection='';state.query='';state.status=''; render(); break;
+      case 'register': navigateWorkspace({page:'documents',department:'',collection:'',query:'',status:'',inboxScope:'all'});break;
       case 'selectimports': state.importSelecting=!state.importSelecting;renderImports();break;
       case 'selectallimports': state.collections.filter(c=>c.count>0).forEach(c=>state.importSelected.add(c.id));renderImports();break;
       case 'clearimports': state.importSelected.clear();renderImports();break;
