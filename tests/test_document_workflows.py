@@ -42,6 +42,28 @@ class DepartmentAndBatchTests(unittest.TestCase):
     def items(self, ids):
         return [{"id":rid,"version":self.record(rid)["version"]} for rid in ids]
 
+    def test_routed_date_metadata_and_registration_fallback(self):
+        for original in ["2024-12-01", "12/01/2024", "December 1, 2024", "1 Dec 2024"]:
+            with self.subTest(original=original):
+                rid = self.admin.request("/api/new", {"cells":{
+                    "Subject":"Fictional dated correspondence", "Assigned to":"OPS",
+                    "Hard Copy Routed":original}})["id"]
+                row = self.record(rid)
+                self.assertEqual(row["routed_date"], "2024-12-01")
+                self.assertEqual(row["cells"]["Hard Copy Routed"], original)
+                # The reference-year filter and source date have independent meanings.
+                self.assertEqual(row["year"], str(datetime.now().year))
+                visible = self.client("fixture.ops").request("/api/register")
+                self.assertEqual(next(r for r in visible if r["id"] == rid)["routed_date"], "2024-12-01")
+        rid = self.admin.request("/api/new", {"cells":{
+            "Subject":"Fictional undated correspondence", "Assigned to":"OPS"}})["id"]
+        row = self.record(rid)
+        self.assertEqual(row["routed_date"], row["created"][:10])
+        rid = self.admin.request("/api/new", {"cells":{
+            "Subject":"Fictional ambiguous date", "Assigned to":"OPS",
+            "Hard Copy Routed":"Awaiting confirmation"}})["id"]
+        self.assertEqual(self.record(rid)["routed_date"], "")
+
     def test_department_staff_membership_status_and_history(self):
         ops = self.users["fixture.ops"]["id"]
         afs = self.users["fixture.afs"]["id"]

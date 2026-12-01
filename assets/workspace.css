@@ -783,3 +783,68 @@
     body[data-workspace] .department-summary-copy strong { font-size: 14px; }
   }
 }
+
+/* Compact contextual actions and date filtering, with generous readable records. */
+@media screen {
+  body[data-workspace] .page-heading-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  body[data-workspace] .page-heading-main > div { min-width: 0; }
+  body[data-workspace] .page-back { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: #e8effc; color: #2352a5; transition: background .15s,transform .15s; }
+  body[data-workspace] .page-back:hover { background: #dce8fd; transform: translateX(-2px); }
+  body[data-workspace] .page-back svg { width: 20px; height: 20px; }
+  body[data-workspace] .date-filter { display: flex; align-items: center; gap: 7px; font-size: 12px; color: #52627f; white-space: nowrap; }
+  body[data-workspace] .date-filter > .ui-control { width: 136px; }
+  body[data-workspace] .year-filter > .ui-control { width: 112px; }
+  body[data-workspace] .ui-action-menu { position: relative; display: inline-flex; flex: none; }
+  body[data-workspace] .ui-menu-trigger { display: grid; place-items: center; width: 36px; height: 36px; padding: 7px; border: 0; border-radius: 10px; color: #34588e; background: #eaf0fa; transition: background .15s,box-shadow .15s; }
+  body[data-workspace] .ui-menu-trigger:hover,body[data-workspace] .ui-open > .ui-menu-trigger { color: #174897; background: #dce8fc; box-shadow: 0 0 0 2px #b9cef633; }
+  body[data-workspace] .ui-menu-trigger svg { width: 20px; height: 20px; }
+  body[data-workspace] .ui-menu-items { display: grid; gap: 3px; }
+  body[data-workspace] .ui-menu-items[hidden] { display: none; }
+  body[data-workspace] .ui-menu-popover .btn { display: flex; justify-content: flex-start; gap: 10px; width: 100%; min-height: 40px; padding: 10px 12px; border: 0; border-radius: 8px; color: #2b4368; background: transparent; box-shadow: none; transform: none; font-size: 13px; font-weight: 500; text-align: left; white-space: normal; }
+  body[data-workspace] .ui-menu-popover .btn:hover:not(:disabled),body[data-workspace] .ui-menu-popover .btn:focus-visible { background: #edf3ff; color: #204e9a; outline-offset: -2px; }
+  body[data-workspace] .ui-menu-popover .btn.view-button { color: #2057b4; }
+  body[data-workspace] .ui-menu-popover .btn.edit-button { color: #187148; }
+  body[data-workspace] .ui-menu-popover .btn.danger { color: #b42643; }
+  body[data-workspace] .ui-menu-popover .btn.danger:hover:not(:disabled) { background: #fff0f3; }
+  body[data-workspace] #matrix th.action-cell,body[data-workspace] #matrix td.action-cell,
+  body[data-workspace] #matrix.deleted-matrix th.action-cell,body[data-workspace] #matrix.deleted-matrix td.action-cell { min-width: 68px; width: 68px; max-width: 68px; text-align: center; }
+  body[data-workspace] .row-actions { justify-content: center; }
+  body[data-workspace] #matrix.selection-mode td.action-cell { min-width: 110px; width: 110px; max-width: 110px; }
+  body[data-workspace] #matrix td { padding: 10px 12px; line-height: 1.45; }
+  body[data-workspace] #matrix th { padding: 10px 12px; }
+  body[data-workspace] #matrix td.ref { white-space: nowrap; min-width: 183px; font-size: 13px; }
+  body[data-workspace] .table-wrap,body[data-workspace] .source-list,body[data-workspace] #accountGroups,body[data-workspace] .assignment-list { scrollbar-width: thin; scrollbar-color: #9dacc4 #f2f5fb; }
+  body[data-workspace] .table-wrap::-webkit-scrollbar,body[data-workspace] .source-list::-webkit-scrollbar,body[data-workspace] #accountGroups::-webkit-scrollbar { width: 8px; height: 8px; }
+  body[data-workspace] .table-wrap::-webkit-scrollbar-thumb,body[data-workspace] .source-list::-webkit-scrollbar-thumb,body[data-workspace] #accountGroups::-webkit-scrollbar-thumb { background: #9dacc4; border: 2px solid #f2f5fb; border-radius: 8px; }
+  body[data-workspace] .table-wrap::-webkit-scrollbar-track { background: #f2f5fb; }
+  body[data-workspace] .sidebar { padding-bottom: 18px; }
+  body[data-workspace] .sidebar-bottom { border-top: 0; gap: 8px; }
+  body[data-workspace] .sidebar .profile { justify-content: center; padding: 8px 4px; }
+  body[data-workspace] .sidebar .logout-item { justify-content: center; width: 100%; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 10px; background: transparent; box-shadow: none; color: white; font-weight: 650; }
+  body[data-workspace] .sidebar .logout-item:hover { color: white; background: #ffffff16; }
+  body[data-workspace] .sidebar .logout-item > svg { color: #ffb4c0; }
+  @media (min-width: 801px) {
+    body[data-workspace] .content[data-page=documents] > .stats { margin-bottom: 12px; gap: 10px; }
+    body[data-workspace] .content[data-page=documents] .stat { min-height: 76px; padding: 8px 12px 13px; }
+    body[data-workspace] .content[data-page=documents] .stat .label { margin-bottom: 4px; }
+    body[data-workspace] .records-panel > .card-head { min-height: 54px; padding: 9px 16px; }
+    body[data-workspace] .records-panel > .card-head small { display: none; }
+    body[data-workspace] .records-panel > .filters { padding: 9px 16px; gap: 8px; }
+    body[data-workspace] .records-panel .filters .search { min-height: 38px; }
+    body[data-workspace] .records-panel .filters input[type=search] { height: 38px; min-height: 0; padding-top: 7px; padding-bottom: 7px; }
+    body[data-workspace] .records-panel .filters .ui-control-trigger { min-height: 38px; padding: 8px 10px; gap: 8px; font-size: 13px; }
+    body[data-workspace] .records-panel .selection-hint { padding: 6px 16px; font-size: 12px; }
+    body[data-workspace] .records-panel .table-foot { padding: 7px 16px; }
+    body[data-workspace] .records-panel .print-tray { padding: 8px 16px; }
+  }
+  @media (min-width: 1201px) {
+    body[data-workspace] .records-panel > .filters { display: grid; grid-template-columns: minmax(180px,1fr) minmax(120px,150px) auto auto minmax(112px,142px) 36px; }
+    body[data-workspace] .records-panel > .filters .search { min-width: 0; }
+    body[data-workspace] .records-panel > .filters > .ui-control { width: 100%; min-width: 0; max-width: none; }
+  }
+  @media (max-width: 800px) {
+    body[data-workspace] .sidebar .profile { justify-content: flex-start; padding: 0; }
+    body[data-workspace] .sidebar .logout-item { width: auto; }
+    body[data-workspace] .sidebar-bottom { align-items: center; gap: 12px; }
+  }
+}

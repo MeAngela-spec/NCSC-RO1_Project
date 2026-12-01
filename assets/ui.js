@@ -4,6 +4,7 @@
   'use strict';
   const controls = new Set();
   const enhanced = new WeakMap();
+  const menus = new WeakMap();
   let active = null, sequence = 0, scheduled = false;
   const icon = name => {
     const paths = {chevron:'<path d="m6 9 6 6 6-6"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 11h18"/>',
@@ -62,15 +63,16 @@
     const previous=active;active=null;
     previous.control.trigger.setAttribute('aria-expanded','false');previous.control.wrap.classList.remove('ui-open');
     if(typeof previous.node.hidePopover==='function'){try{previous.node.hidePopover();}catch{/* Already closed or the browser uses the fallback. */}}
-    previous.node.remove();
+    previous.restore?.();previous.node.remove();
     if(restore&&previous.control.trigger.isConnected)previous.control.trigger.focus({preventScroll:true});
   }
   function position() {
     if(!active)return;
     const {node,control}=active,r=control.trigger.getBoundingClientRect(),vw=document.documentElement.clientWidth,vh=window.innerHeight;
-    const width=Math.min(control.type==='date'?320:Math.max(r.width,260),vw-24);
-    const above=r.top-16,below=vh-r.bottom-16,up=below<(control.type==='date'?380:260)&&above>below;
-    node.style.width=width+'px';node.style.left=Math.max(12,Math.min(r.left,vw-width-12))+'px';
+    const width=Math.min(control.type==='date'?320:control.type==='menu'?224:Math.max(r.width,260),vw-24);
+    const needed=control.type==='date'?380:control.type==='menu'?Math.max(140,Math.min(360,node.scrollHeight)):260;
+    const above=r.top-16,below=vh-r.bottom-16,up=below<needed&&above>below;
+    node.style.width=width+'px';node.style.left=Math.max(12,Math.min(control.type==='menu'?r.right-width:r.left,vw-width-12))+'px';
     node.style.maxHeight=Math.max(140,Math.min(control.type==='date'?400:380,up?above:below))+'px';
     node.style.top=up?'auto':(r.bottom+8)+'px';node.style.bottom=up?(vh-r.top+8)+'px':'auto';
   }
@@ -205,12 +207,47 @@
     const caption=document.createElement('span');caption.className='ui-file-caption';caption.setAttribute('aria-live','polite');wrap.append(choose,caption);
     const control={field,wrap,caption,type:'file'};controls.add(control);enhanced.set(field,control);field.addEventListener('change',()=>sync(control));sync(control);
   }
+  function actionMenu(group) {
+    if(menus.has(group))return;
+    const items=[...group.children].filter(el=>el.tagName==='BUTTON');
+    if(!items.length||items.length<2&&!group.matches('.row-actions,.account-actions'))return;
+    const row=group.closest('tr'),source=group.closest('.source-card'),card=group.closest('.card');
+    const label=group.matches('.row-actions')?'Document actions: '+(row.querySelector('.ref')?.textContent||row.querySelector('.document-subject')?.textContent||'record'):
+      group.matches('.account-actions')?'Account actions: '+(row.querySelector('td strong')?.textContent||'account'):
+      source?'Worksheet actions: '+source.querySelector('strong').textContent:
+      group.closest('.page-heading')?document.querySelector('#content h1').textContent+' page actions':
+      group.closest('.print-tray')?'Selected items actions':group.matches('.filter-actions')?'Filter actions':(card?.querySelector('h2')?.textContent||'List')+' actions';
+    const wrap=document.createElement('span');wrap.className='ui-action-menu';
+    const trigger=button(label,'ui-menu-trigger');trigger.title=label;trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded','false');
+    trigger.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
+    const panel=document.createElement('div');panel.className='ui-menu-items';panel.hidden=true;
+    const control={field:wrap,wrap,trigger,type:'menu'};menus.set(group,control);
+    items[0].before(wrap);items.forEach(item=>{item.setAttribute('role','menuitem');item.tabIndex=-1;panel.append(item);});wrap.append(trigger,panel);
+    function open(last=false) {
+      if(active?.control===control){close();return;}
+      const node=popup(control);node.setAttribute('role','menu');node.setAttribute('aria-label',label);panel.hidden=false;node.append(panel);
+      active.restore=()=>{panel.hidden=true;wrap.append(panel);};
+      const enabled=items.filter(item=>!item.disabled);let index=last?enabled.length-1:0;
+      const focus=next=>{if(!enabled.length)return;index=(next+enabled.length)%enabled.length;enabled[index].focus({preventScroll:true});};
+      node.addEventListener('keydown',event=>{
+        if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
+          event.preventDefault();focus(event.key==='Home'?0:event.key==='End'?enabled.length-1:index+(event.key==='ArrowDown'?1:-1));
+        }
+      });
+      node.addEventListener('click',event=>{if(event.target.closest('[role=menuitem]:not(:disabled)'))close();});
+      position();focus(index);
+    }
+    trigger.addEventListener('click',()=>open());
+    trigger.addEventListener('keydown',event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();open(event.key==='ArrowUp');}});
+  }
   function refresh() {
     scheduled=false;
     const workspace=Boolean(document.querySelector('.workspace')||document.body.classList.contains('printing-page'));
     document.body.toggleAttribute('data-workspace',workspace);
     for(const control of controls){if(!control.field.isConnected){if(active?.control===control)close(false);controls.delete(control);}else sync(control);}
     if(!workspace){close(false);return;}
+    if(active&&!active.control.field.isConnected)close(false);
+    document.querySelectorAll('#content .row-actions,#content .account-actions,#content .source-card > .tools,#content .page-heading > .tools,#content .card-head > .tools,#content .print-tray > .tools,#content .filter-actions').forEach(actionMenu);
     document.querySelectorAll('select:not([multiple]),input[type=date],input[type=file]:not([hidden])').forEach(field=>{
       if(enhanced.has(field)||field.closest('.login,.ui-popover'))return;
       if(field.tagName==='SELECT')selectControl(field);else if(field.type==='date')dateControl(field);else fileControl(field);

@@ -48,3 +48,7 @@
 - Keep the desktop workspace frame within the viewport. Scroll lower record,
   source and account lists independently; retain an accessible small-screen and
   high-zoom fallback. Workspace Back buttons restore department and filter context.
+- Keep contextual actions in keyboard-accessible three-dot menus. Preserve every
+  underlying action and permission check; keep form submission/cancellation clear.
+- Date filtering uses the server's normalized routed_date, with registration date
+  as the fallback only when Hard Copy Routed is blank; combine it with Year.

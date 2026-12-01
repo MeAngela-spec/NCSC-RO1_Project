@@ -23,7 +23,7 @@ import time
 import urllib.parse
 import uuid
 import ipaddress
-from datetime import datetime
+from datetime import date, datetime
 from contextlib import contextmanager
 from email.parser import BytesParser
 from email.policy import default
@@ -576,6 +576,7 @@ def get_record(c, rid):
                       (result["assigned_user_id"],)).fetchone()
     result["assigned_staff"] = dict(staff) if staff else None
     result["year"] = record_year(result)
+    result["routed_date"] = record_date(result)
     return result
 
 def record_year(record):
@@ -590,6 +591,24 @@ def record_year(record):
         if match:
             return match[1]
     return ""
+
+def record_date(record):
+    """Calendar date for exact-day filtering; keep the source's local date."""
+    value = str(record["cells"].get(record["mappings"].get("hard"), "") or "").strip()
+    if not value:
+        value = str(record["created"])
+    try:
+        return date.fromisoformat(value[:10]).isoformat()
+    except ValueError:
+        pass
+    for pattern in ("%m/%d/%Y", "%m/%d/%y", "%B %d, %Y", "%b %d, %Y",
+                    "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"):
+        try:
+            return datetime.strptime(value, pattern).date().isoformat()
+        except ValueError:
+            continue
+    return ""
+
 
 def department_catalog(c):
     return {row["code"]:row["name"] for row in c.execute("SELECT code,name FROM departments ORDER BY created,code")}

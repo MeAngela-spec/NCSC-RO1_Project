@@ -13,6 +13,9 @@ The separate login design and official print templates are preserved.
 Desktop workspaces keep headings, summaries and filters visible while the lower
 record/source/account list scrolls. Back restores the previous workspace view,
 including its department and filters. Import remains available in the top toolbar.
+Three-dot menus group document, worksheet, account and toolbar actions. The Date
+picker filters by Hard Copy Routed (registration date when blank), combines with
+Year, and applies to document counts and filtered print/export results.
 
 - Individual staff logins, personal/shared document access and grouped accounts.
 - Persistent department registration and permanent archived-login removal that
