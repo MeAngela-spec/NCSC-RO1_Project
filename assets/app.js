@@ -240,6 +240,12 @@ function recoveryCodes(codes) {
     button('Download codes', 'downloadcodes', '', 'download') + button('Codes saved', 'close', 'primary'),'compact');
   $('dialog').dataset.codes = JSON.stringify(codes);
 }
+function requestLogout() {
+  modal('Log out?', 'End your current workspace session.',
+    '<div class="logout-confirmation"><span class="logout-confirmation-icon" aria-hidden="true">'+icon('logout')+'</span>'+
+    '<div><p>Log out of <strong>'+esc(state.user.name)+'’s</strong> account?</p><p class="muted">You can log in again when you’re ready to continue.</p></div></div>',
+    button('Cancel','close')+button('Log out','confirmlogout','primary','logout'),'compact');
+}
 function forgotPassword() {
   modal('Reset your password', 'Use your saved recovery code or request a replacement from the account administrator.',
     '<form id="recoverForm" class="stack"><label>Username<input name="username" required placeholder="Your username" autocomplete="username"></label>' +
@@ -1305,12 +1311,17 @@ document.addEventListener('click', async e => {
           state.dirty = false; $('dialog').close();
         }
         break;
-      case 'logout':
-        await api('/api/logout', {}); state.selected.clear(); state.selecting=false; state.collection = ''; state.page = 'dashboard'; state.settingsOpen = false;
-        state.department='';state.departmentsOpen=false;state.deletedSelected.clear();state.importSelected.clear();state.deletedSelecting=false;state.importSelecting=false;
-        state.inboxScope='all';state.year='';state.date='';state.navigation=[];
-        accountScope='current';accountDepartment='';accountQuery='';expandedAccountDepartments.clear();
-        $('dialog').close(); await start(); break;
+      case 'logout': requestLogout();break;
+      case 'confirmlogout':
+        target.disabled=true;
+        try {
+          await api('/api/logout', {}); state.selected.clear(); state.selecting=false; state.collection = ''; state.page = 'dashboard'; state.settingsOpen = false;
+          state.department='';state.departmentsOpen=false;state.deletedSelected.clear();state.importSelected.clear();state.deletedSelecting=false;state.importSelecting=false;
+          state.inboxScope='all';state.year='';state.date='';state.navigation=[];
+          accountScope='current';accountDepartment='';accountQuery='';expandedAccountDepartments.clear();
+          $('dialog').close(); await start();
+        } finally { target.disabled=false; }
+        break;
       case 'forgot': forgotPassword(); break;
       case 'downloadcodes': {
         const codes = JSON.parse($('dialog').dataset.codes);

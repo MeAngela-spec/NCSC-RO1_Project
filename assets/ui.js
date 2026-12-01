@@ -8,7 +8,17 @@
   let active = null, sequence = 0, scheduled = false;
   const icon = name => {
     const paths = {chevron:'<path d="m6 9 6 6 6-6"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 11h18"/>',
-      check:'<path d="m5 12 4 4L19 6"/>',left:'<path d="m15 6-6 6 6 6"/>',right:'<path d="m9 6 6 6-6 6"/>',upload:'<path d="M12 16V3m-4 4 4-4 4 4M4 16v4h16v-4"/>'};
+      check:'<path d="m5 12 4 4L19 6"/>',left:'<path d="m15 6-6 6 6 6"/>',right:'<path d="m9 6 6 6-6 6"/>',upload:'<path d="M12 16V3m-4 4 4-4 4 4M4 16v4h16v-4"/>',
+      view:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+      edit:'<path d="m15 4 5 5M4 20l5-1L21 7l-5-5L4 14v6Z"/>',
+      file:'<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/>',
+      settings:'<path d="M4 7h16M4 17h16M8 4v6m8 4v6"/>',
+      trash:'<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',
+      restore:'<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6M12 7v5l3 2"/>',
+      key:'<circle cx="8" cy="8" r="4"/><path d="m11 11 10 10m-5-5 3-3m-6 0 3-3"/>',
+      archive:'<rect x="3" y="3" width="18" height="4" rx="1"/><path d="M5 7v14h14V7M9 11h6"/>',
+      select:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 9 2 2 6-6M8 16h8"/>',
+      clear:'<path d="m6 6 12 12M6 18 18 6"/>'};
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>';
   };
   function button(label, className) {
@@ -207,9 +217,22 @@
     const caption=document.createElement('span');caption.className='ui-file-caption';caption.setAttribute('aria-live','polite');wrap.append(choose,caption);
     const control={field,wrap,caption,type:'file'};controls.add(control);enhanced.set(field,control);field.addEventListener('change',()=>sync(control));sync(control);
   }
+  function decorateMenuItem(item) {
+    const actionIcons={selectmode:'select',selectimports:'select',selectshown:'select',selectallimports:'select',
+      clear:'clear',clearselection:'clear',clearimports:'clear',restoreselected:'restore'};
+    const attributes={record:'view',editRecord:'edit',editAccount:'edit',restore:'restore',restoreAccount:'restore',
+      purgeRecord:'trash',purgeAccount:'trash',deleteImport:'trash',archiveAccount:'archive',recovery:'key',source:'file',map:'settings'};
+    const name=Object.keys(attributes).find(key=>Object.hasOwn(item.dataset,key));
+    const symbol=name?attributes[name]:actionIcons[item.dataset.action]||'file';
+    const leading=document.createElement('span');leading.className='ui-menu-item-icon';leading.setAttribute('aria-hidden','true');
+    const existing=item.querySelector('svg');
+    if(existing)leading.append(existing);else leading.innerHTML=icon(symbol);
+    const label=document.createElement('span');label.className='ui-menu-item-label';label.append(...item.childNodes);
+    item.replaceChildren(leading,label);
+  }
   function actionMenu(group) {
     if(menus.has(group))return;
-    const items=[...group.children].filter(el=>el.tagName==='BUTTON');
+    const items=[...group.children].filter(el=>el.tagName==='BUTTON').sort((a,b)=>Number(a.classList.contains('danger'))-Number(b.classList.contains('danger')));
     if(!items.length||items.length<2&&!group.matches('.row-actions,.account-actions'))return;
     const row=group.closest('tr'),source=group.closest('.source-card'),card=group.closest('.card');
     const label=group.matches('.row-actions')?'Document actions: '+(row.querySelector('.ref')?.textContent||row.querySelector('.document-subject')?.textContent||'record'):
@@ -222,7 +245,12 @@
     trigger.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
     const panel=document.createElement('div');panel.className='ui-menu-items';panel.hidden=true;
     const control={field:wrap,wrap,trigger,type:'menu'};menus.set(group,control);
-    items[0].before(wrap);items.forEach(item=>{item.setAttribute('role','menuitem');item.tabIndex=-1;panel.append(item);});wrap.append(trigger,panel);
+    items[0].before(wrap);let destructive=false;
+    items.forEach(item=>{
+      if(item.classList.contains('danger')&&!destructive&&panel.children.length){const divider=document.createElement('div');divider.className='ui-menu-divider';divider.setAttribute('role','separator');panel.append(divider);}
+      destructive=destructive||item.classList.contains('danger');decorateMenuItem(item);
+      item.setAttribute('role','menuitem');item.tabIndex=-1;panel.append(item);
+    });wrap.append(trigger,panel);
     function open(last=false) {
       if(active?.control===control){close();return;}
       const node=popup(control);node.setAttribute('role','menu');node.setAttribute('aria-label',label);panel.hidden=false;node.append(panel);

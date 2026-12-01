@@ -16,6 +16,10 @@ including its department and filters. Import remains available in the top toolba
 Three-dot menus group document, worksheet, account and toolbar actions. The Date
 picker filters by Hard Copy Routed (registration date when blank), combines with
 Year, and applies to document counts and filtered print/export results.
+Context menus include consistent icons and separate destructive actions. The
+sidebar account area uses a glass panel clear of the decorative band; logging
+out requires confirmation. Department cards retain their gradients with soft
+shadows, a slim side accent and circular icon highlights.
 
 - Individual staff logins, personal/shared document access and grouped accounts.
 - Persistent department registration and permanent archived-login removal that
