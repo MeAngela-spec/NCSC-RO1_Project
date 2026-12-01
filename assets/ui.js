@@ -5,6 +5,9 @@
   const controls = new Set();
   const enhanced = new WeakMap();
   const menus = new WeakMap();
+  const fittedTextareas = new WeakMap();
+  const textareaFields = new Set();
+  const textareaResize = typeof ResizeObserver==='function' ? new ResizeObserver(entries=>entries.forEach(({target})=>fitTextarea(target))) : null;
   let active = null, sequence = 0, scheduled = false;
   const icon = name => {
     const paths = {chevron:'<path d="m6 9 6 6 6-6"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 11h18"/>',
@@ -79,7 +82,8 @@
   function position() {
     if(!active)return;
     const {node,control}=active,r=control.trigger.getBoundingClientRect(),vw=document.documentElement.clientWidth,vh=window.innerHeight;
-    const width=Math.min(control.type==='date'?320:control.type==='menu'?224:Math.max(r.width,260),vw-24);
+    const menuWidth=control.type==='menu'?Math.max(168,Math.min(256,Math.max(...[...node.querySelectorAll('[role=menuitem]')].map(item=>item.textContent.trim().length),14)*7+64)):0;
+    const width=Math.min(control.type==='date'?320:control.type==='menu'?menuWidth:Math.max(r.width,260),vw-24);
     const needed=control.type==='date'?380:control.type==='menu'?Math.max(140,Math.min(360,node.scrollHeight)):260;
     const above=r.top-16,below=vh-r.bottom-16,up=below<needed&&above>below;
     node.style.width=width+'px';node.style.left=Math.max(12,Math.min(control.type==='menu'?r.right-width:r.left,vw-width-12))+'px';
@@ -232,14 +236,14 @@
   }
   function actionMenu(group) {
     if(menus.has(group))return;
-    const items=[...group.children].filter(el=>el.tagName==='BUTTON').sort((a,b)=>Number(a.classList.contains('danger'))-Number(b.classList.contains('danger')));
+    const items=[...group.children].filter(el=>el.matches('button,a.btn[href]')).sort((a,b)=>Number(a.classList.contains('danger'))-Number(b.classList.contains('danger')));
     if(!items.length||items.length<2&&!group.matches('.row-actions,.account-actions'))return;
     const row=group.closest('tr'),source=group.closest('.source-card'),card=group.closest('.card');
-    const label=group.matches('.row-actions')?'Document actions: '+(row.querySelector('.ref')?.textContent||row.querySelector('.document-subject')?.textContent||'record'):
+    const label=group.dataset.menuLabel || (group.matches('.row-actions')?'Document actions: '+(row.querySelector('.ref')?.textContent||row.querySelector('.document-subject')?.textContent||'record'):
       group.matches('.account-actions')?'Account actions: '+(row.querySelector('td strong')?.textContent||'account'):
       source?'Worksheet actions: '+source.querySelector('strong').textContent:
       group.closest('.page-heading')?document.querySelector('#content h1').textContent+' page actions':
-      group.closest('.print-tray')?'Selected items actions':group.matches('.filter-actions')?'Filter actions':(card?.querySelector('h2')?.textContent||'List')+' actions';
+      group.closest('.print-tray')?'Selected items actions':group.matches('.filter-actions')?'Filter actions':(card?.querySelector('h2')?.textContent||'List')+' actions');
     const wrap=document.createElement('span');wrap.className='ui-action-menu';
     const trigger=button(label,'ui-menu-trigger');trigger.title=label;trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded','false');
     trigger.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
@@ -258,6 +262,7 @@
       const enabled=items.filter(item=>!item.disabled);let index=last?enabled.length-1:0;
       const focus=next=>{if(!enabled.length)return;index=(next+enabled.length)%enabled.length;enabled[index].focus({preventScroll:true});};
       node.addEventListener('keydown',event=>{
+        if(event.key===' '&&event.target.matches('a[role=menuitem]')){event.preventDefault();event.target.click();return;}
         if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
           event.preventDefault();focus(event.key==='Home'?0:event.key==='End'?enabled.length-1:index+(event.key==='ArrowDown'?1:-1));
         }
@@ -268,14 +273,28 @@
     trigger.addEventListener('click',()=>open());
     trigger.addEventListener('keydown',event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();open(event.key==='ArrowUp');}});
   }
+  function fitTextarea(field, force=false) {
+    if(!field.isConnected||field.hidden||field.closest('[hidden]'))return;
+    const width=field.getBoundingClientRect().width,previous=fittedTextareas.get(field);
+    if(!force&&previous&&previous.value===field.value&&Math.abs(previous.width-width)<1)return;
+    if(!previous){textareaFields.add(field);field.addEventListener('input',()=>fitTextarea(field,true));textareaResize?.observe(field);}
+    const css=getComputedStyle(field),minimum=parseFloat(css.minHeight)||44;
+    field.style.height='0px';
+    const height=field.scrollHeight+parseFloat(css.borderTopWidth||0)+parseFloat(css.borderBottomWidth||0);
+    field.style.height=Math.max(minimum,Math.min(240,height))+'px';
+    field.style.overflowY=height>240?'auto':'hidden';
+    fittedTextareas.set(field,{width,value:field.value});
+  }
   function refresh() {
     scheduled=false;
     const workspace=Boolean(document.querySelector('.workspace')||document.body.classList.contains('printing-page'));
     document.body.toggleAttribute('data-workspace',workspace);
+    for(const field of textareaFields){if(!field.isConnected){textareaResize?.unobserve(field);textareaFields.delete(field);}}
     for(const control of controls){if(!control.field.isConnected){if(active?.control===control)close(false);controls.delete(control);}else sync(control);}
     if(!workspace){close(false);return;}
     if(active&&!active.control.field.isConnected)close(false);
-    document.querySelectorAll('#content .row-actions,#content .account-actions,#content .source-card > .tools,#content .page-heading > .tools,#content .card-head > .tools,#content .print-tray > .tools,#content .filter-actions').forEach(actionMenu);
+    document.querySelectorAll('#content .row-actions,#content .account-actions,#content .source-card > .tools,#content .page-heading > .tools,#content .card-head > .tools,#content .print-tray > .tools,#content .filter-actions,#dialog .document-actions').forEach(actionMenu);
+    document.querySelectorAll('dialog textarea').forEach(field=>fitTextarea(field));
     document.querySelectorAll('select:not([multiple]),input[type=date],input[type=file]:not([hidden])').forEach(field=>{
       if(enhanced.has(field)||field.closest('.login,.ui-popover'))return;
       if(field.tagName==='SELECT')selectControl(field);else if(field.type==='date')dateControl(field);else fileControl(field);

@@ -20,6 +20,11 @@ Context menus include consistent icons and separate destructive actions. The
 sidebar account area uses a glass panel clear of the decorative band; logging
 out requires confirmation. Department cards retain their gradients with soft
 shadows, a slim side accent and circular icon highlights.
+Workspace dialogs use sizes appropriate to confirmations, forms, document
+details and wide import previews. Short values no longer occupy tall empty
+boxes; text areas grow with content and keep long text scrollable. Secondary
+document actions are in the three-dot menu, including Download; Save changes
+and Cancel edit remain directly available.
 
 - Individual staff logins, personal/shared document access and grouped accounts.
 - Persistent department registration and permanent archived-login removal that

@@ -143,7 +143,7 @@ async function api(path, body) {
   if (!response.ok) throw Error(result.error || 'The request could not be completed.');
   return result;
 }
-function modal(title, subtitle, content, footer = '', size = 'wide') {
+function modal(title, subtitle, content, footer = '', size = 'medium') {
   $('dialog').dataset.size = size;
   $('dialog').innerHTML = '<header><div><h2 id="modalTitle">' + esc(title) + '</h2>' +
     (subtitle ? '<p>' + esc(subtitle) + '</p>' : '') + '</div>' +
@@ -244,7 +244,7 @@ function requestLogout() {
   modal('Log out?', 'End your current workspace session.',
     '<div class="logout-confirmation"><span class="logout-confirmation-icon" aria-hidden="true">'+icon('logout')+'</span>'+
     '<div><p>Log out of <strong>'+esc(state.user.name)+'’s</strong> account?</p><p class="muted">You can log in again when you’re ready to continue.</p></div></div>',
-    button('Cancel','close')+button('Log out','confirmlogout','primary','logout'),'compact');
+    button('Cancel','close')+button('Log out','confirmlogout','primary','logout'),'confirmation');
 }
 function forgotPassword() {
   modal('Reset your password', 'Use your saved recovery code or request a replacement from the account administrator.',
@@ -539,7 +539,7 @@ function importDialog(files = null) {
     '<strong>Drop a file here or choose a file</strong><p>Excel, CSV, PDF, Word, text, or a document attachment · Up to 25 MB</p>' +
     '<input name="file" type="file" aria-label="Choose file to import" required><small class="drop-selection" aria-live="polite">One source file at a time</small></div>' +
     '<details><summary>Header detection options</summary><div><label>Header row (optional)<input type="number" name="header" min="1" placeholder="Detect automatically"></label></div></details></form>',
-    button('Cancel', 'close') + '<button class="btn primary" form="uploadForm">Preview file</button>');
+    button('Cancel', 'close') + '<button class="btn primary" form="uploadForm">Preview file</button>','intake');
   if(files){$('uploadForm').elements.file.files=files;$('uploadForm').querySelector('.drop-selection').textContent=files[0].name;}
   $('uploadForm').onsubmit = async e => {
     e.preventDefault();
@@ -584,7 +584,7 @@ function previewImport() {
       mappingUI(d.columns, d.mappings, 'map' + index + '_') +
       (!d.mappings.subject ? '<p class="notice" style="margin-top:12px">Choose a Subject column if the file contains one. Missing routing fields can be added later in Worksheet settings.</p>' : '') +
       '</div></details></section>').join('') + '</form>',
-    button('Choose another file', 'import') + button('Re-read header rows', 'repreview') + '<button class="btn primary" id="importConfirm" data-action="confirmimport">Import selected content</button>');
+    button('Choose another file', 'import') + button('Re-read header rows', 'repreview') + '<button class="btn primary" id="importConfirm" data-action="confirmimport">Import selected content</button>','wide');
 }
 async function confirmImport(buttonEl) {
   const form = $('importReview');
@@ -656,7 +656,7 @@ async function viewEvidence(entry) {
   }
   const id = entry.url.split('/').pop();
   const footer = back+'<a class="btn primary" href="/api/file/'+id+'">'+icon('download')+'Download original file</a>';
-  modal('View supporting file',entry.name,'<div id="evidencePreview" class="evidence-loading">Preparing file preview…</div>',footer);
+  modal('View supporting file',entry.name,'<div id="evidencePreview" class="evidence-loading">Preparing file preview…</div>',footer,'wide');
   const preview = $('evidencePreview');
   try {
     const response = await fetch('/api/file-preview/'+id);
@@ -762,6 +762,11 @@ async function openRecord(id, tab = 'details', editing = false) {
   state.dirty = false;
   renderRecord(tab);
 }
+function fieldKind(column, mappings) {
+  if (isRowNumber(column)) return 'number';
+  if (['MOV 1','MOV 2'].includes(column)) return 'evidence';
+  return Object.keys(mappings).find(key=>mappings[key]===column) || (/date|deadline/i.test(column)?'hard':'text');
+}
 function renderRecord(tab = 'details') {
   const r = state.record;
   const deleted = Boolean(r.deleted_at);
@@ -777,10 +782,10 @@ function renderRecord(tab = 'details') {
     const value = isRowNumber(column) ? rowNumber(r) : column===r.mappings.status ? canonicalStatus(state.draft?.[column]) : state.draft?.[column] || '';
     const evidence = ['MOV 1','MOV 2'].includes(column);
     if (!state.editing || !writable.has(column)) {
-      return '<div class="display-field"><span class="field-label">' + esc(isRowNumber(column)?'No.':column) + '</span><div class="display-value">' +
+      return '<div class="display-field" data-field-kind="'+fieldKind(column,r.mappings)+'"><span class="field-label">' + esc(isRowNumber(column)?'No.':column) + '</span><div class="display-value">' +
         (evidence ? movMarkup(r,column) : esc(value || '—')) + '</div></div>';
     }
-    return '<label>' + esc(column) +
+    return '<label data-field-kind="'+fieldKind(column,r.mappings)+'">' + esc(column) +
       fieldControl(column,value,index,{...r,assigned_user_id:state.draftAssignedStaff},true) +
       (evidence ? '<small>Enter a link or note here. Use Files & MOVs to upload supporting files.</small>' + movMarkup(r,column,true) : '') +
       '</label>';
@@ -798,14 +803,15 @@ function renderRecord(tab = 'details') {
       '<button type="button" role="tab" aria-selected="' + (tab === key) + '" class="doc-tab ' + (tab === key ? 'active' : '') +
       '" data-tab="' + key + '">' + label + (key === 'files' ? ' (' + r.files.length + ')' : '') + '</button>').join('') + '</div>' +
     (tab === 'details' ? fields + sourceRecordInfo(r) + attachmentSummary(r) : tab === 'files' ? files : history),
+    '<div class="document-actions" data-menu-label="Document actions">'+
     (editor() && !deleted && state.editing ? button('Delete', 'delete', 'danger', 'trash') : '') +
     (state.user.role==='staff' && !deleted && r.is_new ?
       button('Acknowledge document', 'acknowledge', 'primary', 'check') : '') +
     button('Print slip', 'printslip', '', 'print') +
-    '<a class="btn" href="/api/docx/' + r.id + '">' + icon('download') + 'Word template</a>' +
+    '<a class="btn" href="/api/docx/' + r.id + '">' + icon('download') + 'Download</a>' +
     (!state.editing && !deleted && r.editable_columns.length ?
-      button('Edit document', 'editrecord', 'primary', 'edit') : '') +
-    (writable.size && tab === 'details' ? button('Cancel editing', 'canceledit') + '<button class="btn primary" form="recordForm">Save changes</button>' : button('Close', 'close')));
+      button('Edit document', 'editrecord', 'primary', 'edit') : '') + '</div>'+
+    (writable.size && tab === 'details' ? button('Cancel edit', 'canceledit') + '<button class="btn primary" form="recordForm">Save changes</button>' : button('Close', 'close')),'document');
   if ($('recordForm')) $('recordForm').onsubmit = async e => {
     e.preventDefault();
     if (!state.editing || !e.submitter) return;
@@ -874,7 +880,7 @@ function renderNewDocument() {
   const fields=columns.filter(c=>!excluded.has(c));
   const ordered=[mappings.subject,mappings.hard,mappings.status,mappings.assigned,mappings.action,...fields.filter(c=>![mappings.subject,mappings.hard,mappings.status,mappings.assigned,mappings.action].includes(c))].filter(c=>fields.includes(c));
   const source=draft.source;
-  const importPanel='<section class="source-intake file-drop"><div class="source-intake-head"><span class="source-intake-icon">'+icon('upload')+'</span><div><h3>'+ (source?'Source file ready for review':'Start from an email or file')+'</h3><p>'+ (source?esc(source.info.filename):'Optional: import a saved email, PDF, Word document, Excel, or another file to fill available details.')+'</p></div>'+button(source?'Replace file':'Import email or file','sourcefile',source?'':'primary','upload')+'</div>'+
+  const importPanel='<section class="source-intake file-drop"><div class="source-intake-head"><span class="source-intake-icon">'+icon('upload')+'</span><div><h3>'+ (source?'Source file ready for review':'Start from an email or file')+'</h3><p>'+ (source?esc(source.info.filename):'Optional: use a saved email or file to fill in available details.')+'</p></div>'+button(source?'Replace file':'Import email or file','sourcefile',source?'':'primary','upload')+'</div>'+
     '<input id="newSourceFile" type="file" aria-label="Import email or document source" hidden><p class="source-drop-hint">Drag and drop an email or file here · One source file at a time · Up to 25 MB</p>'+
     (source?'<div class="source-intake-body">'+source.warnings.map(w=>'<p class="notice">'+esc(w)+'</p>').join('')+
       (source.candidates.length>1?'<label>Source row to register<select id="sourceRow">'+opts(source.candidates.map((c,i)=>[String(i),c.label]),String(draft.sourceRow))+'</select></label>':'')+
@@ -884,7 +890,7 @@ function renderNewDocument() {
       '<p class="source-review-note">Review the subject and routing below. The original source and extracted attachments will be saved with this document.</p></div>':'')+'</section>';
   modal('New document',collection?collection.name:'Register correspondence for routing',importPanel+
     '<form id="newForm" class="grid document-fields new-document-form"><div class="reference-band"><span>Reference no.</span><strong>Generated automatically on save</strong><small>Action Taken and supporting MOVs can be added after registration.</small></div>'+
-    ordered.map(c=>'<label '+([mappings.subject,mappings.action].includes(c)?'class="full"':'')+'>'+esc(c)+fieldControl(c,draft.cells[c]||'',columns.indexOf(c),record,true)+'</label>').join('')+commentField(draft.comment_text||'',true,canonicalStatus(draft.cells[mappings.status]))+'</form>',
+    ordered.map(c=>'<label data-field-kind="'+fieldKind(c,mappings)+'" '+([mappings.subject,mappings.action].includes(c)?'class="full"':'')+'>'+esc(c)+fieldControl(c,draft.cells[c]||'',columns.indexOf(c),record,true)+'</label>').join('')+commentField(draft.comment_text||'',true,canonicalStatus(draft.cells[mappings.status]))+'</form>',
     button('Cancel','close')+'<button form="newForm" class="btn primary">Register document</button>','document');
   $('newForm').elements['cell'+columns.indexOf(mappings.subject)].required=true;
   $('newSourceFile').onchange=async e=>{
