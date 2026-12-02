@@ -302,6 +302,94 @@ class DepartmentAndBatchTests(unittest.TestCase):
         self.admin.request('/api/save',{'id':rid,'version':row['version'],'cells':row['cells'],'assigned_user_id':None})
         replacement.request('/api/record/'+rid)
 
+    def test_multiple_recipients_keep_division_and_personal_access_separate(self):
+        for username,division in [("fixture.multi.peer","OPS"),("fixture.multi.hidden","OPS"),("fixture.multi.afs","AFS")]:
+            self.admin.request('/api/users',{'username':username,'name':username,'department':division,'role':'staff','password':'fixture-password-123'})
+        users={u['username']:u for u in self.admin.request('/api/users')}
+        ops=self.users['fixture.ops']['id'];peer=users['fixture.multi.peer']['id']
+        groups=[{'division':'OPS','user_ids':[ops,peer]},{'division':'AFS','user_ids':[]}]
+        rid=self.admin.request('/api/new',{'cells':{'Subject':'Fictional joint recipient memo'},'assignments':groups})['id']
+        original=self.record(rid)
+        self.assertEqual(original['assignments'],groups)
+        self.assertEqual(original['cells']['Assigned to'],'OPS / AFS')
+        self.assertEqual(original['assigned_user_ids'],[ops,peer])
+        self.assertEqual(original['shared_divisions'],['AFS'])
+        self.client('fixture.multi.hidden').request('/api/record/'+rid,expected=403)
+        self.assertNotIn(rid,[r['id'] for r in self.client('fixture.multi.hidden').request('/api/register')])
+        chosen=self.client('fixture.ops');second=self.client('fixture.multi.peer')
+        chosen.request('/api/acknowledge',{'id':rid,'version':original['version']})
+        self.assertFalse(chosen.request('/api/record/'+rid)['is_new'])
+        self.assertTrue(second.request('/api/record/'+rid)['is_new'])
+        afs=self.client('fixture.afs');afs.request('/api/acknowledge',{'id':rid,'version':original['version']})
+        self.assertFalse(self.client('fixture.multi.afs').request('/api/record/'+rid)['is_new'])
+        # A recipient cannot turn a private assignment into a division-wide one.
+        chosen.request('/api/save',{'id':rid,'version':original['version'],'cells':{**original['cells'],'Status':'Ongoing'},'assignments':[{'division':'OPS','user_ids':[]}]})
+        saved=self.record(rid);self.assertEqual(saved['assignments'],groups)
+        self.assertEqual(saved['routing_revision'],original['routing_revision'])
+        self.client('fixture.multi.hidden').request('/api/record/'+rid,expected=403)
+        # Status-only administrator edits preserve all recipients as well.
+        self.admin.request('/api/save',{'id':rid,'version':saved['version'],'cells':saved['cells']})
+        self.assertEqual(self.record(rid)['assignments'],groups)
+        # Recipient changes invalidate prior routing acknowledgements.
+        saved=self.record(rid)
+        updated=[{'division':'OPS','user_ids':[ops]},{'division':'AFS','user_ids':[]}]
+        self.admin.request('/api/save',{'id':rid,'version':saved['version'],'cells':saved['cells'],'assignments':updated})
+        self.assertEqual(self.record(rid)['routing_revision'],saved['routing_revision']+1)
+        second.request('/api/record/'+rid,expected=403)
+        self.assertTrue(chosen.request('/api/record/'+rid)['is_new'])
+
+    def test_invalid_recipient_groups_are_atomic_and_legacy_assignments_survive(self):
+        ops=self.users['fixture.ops']['id'];afs=self.users['fixture.afs']['id']
+        before=len(self.admin.request('/api/register'))
+        for groups in [[{'division':'OPS','user_ids':[afs]}],
+                       [{'division':'OPS','user_ids':[ops,ops]}],
+                       [{'division':'OPS','user_ids':[]},{'division':'OPS','user_ids':[]}],
+                       [{'division':'OPS','user_ids':[True]}],
+                       [{'division':'MISSING','user_ids':[]}]]:
+            self.admin.request('/api/new',{'cells':{'Subject':'Fictional invalid recipients'},'assignments':groups},expected=400)
+        self.assertEqual(len(self.admin.request('/api/register')),before)
+        preview=self.admin.request('/api/preview',{},upload=('Division-matrix.csv',b'Subject,Assigned Division\nFictional division import,OPS / AFS\n'))
+        dataset=preview['datasets'][0];self.assertIn('assigned',dataset['mappings'])
+        imported=self.admin.request('/api/import',{'token':preview['token'],'datasets':[{'index':0,'mappings':dataset['mappings']}]})
+        row=next(r for r in self.admin.request('/api/register') if r['collection_id'] in imported['collections'])
+        self.assertEqual(set(row['departments']),{'OPS','AFS'})
+        rid=self.admin.request('/api/new',{'cells':{'Subject':'Fictional legacy private record','Assigned to':'OPS'},'assigned_user_id':ops})['id']
+        with self.app.connect() as c:c.execute('UPDATE records SET assignments=NULL WHERE id=?',(rid,))
+        self.app.init()
+        self.assertEqual(self.record(rid)['assignments'],[{'division':'OPS','user_ids':[ops]}])
+        self.client('fixture.afs').request('/api/record/'+rid,expected=403)
+        self.client('fixture.ops').request('/api/record/'+rid)
+        row=self.record(rid)
+        self.admin.request('/api/save',{'id':rid,'version':row['version'],'cells':row['cells'],'assignments':[{'division':'OPS','user_ids':[afs]}]},expected=400)
+        self.assertEqual(self.record(rid)['version'],row['version'])
+
+    def test_one_subject_multiple_recipient_slip_has_independent_print_only_rows(self):
+        from zipfile import ZipFile
+        ops=self.users['fixture.ops']['id'];afs=self.users['fixture.afs']['id']
+        groups=[{'division':'OPS','user_ids':[ops]},{'division':'AFS','user_ids':[afs]}]
+        rid=self.admin.request('/api/new',{'cells':{'Subject':'Fictional one subject two recipients'},'assignments':groups})['id']
+        original=self.record(rid);draft=self.admin.request('/api/slip-draft',{'ids':[rid]})
+        self.assertEqual(len(draft['rows']),2)
+        self.assertEqual(len({r['row_key'] for r in draft['rows']}),2)
+        for index,row in enumerate(draft['rows']):
+            row.pop('reference');row.update(date='2026-12-0'+str(index+1),time=['08:15 AM','02:45 PM'][index])
+        with self.app.connect() as c:
+            record=self.app.get_record(c,rid)
+            raw=self.app.batch_document(c,[record],'combined',draft)
+            direct=self.app.filled_docx(record,c.execute('SELECT * FROM events WHERE record_id=? ORDER BY id',(rid,)).fetchall())
+        for raw_file in [raw,direct]:
+            with ZipFile(io.BytesIO(raw_file)) as z:
+                xml=z.read('word/document.xml').decode()
+                self.assertIn('fixture.ops',xml);self.assertIn('fixture.afs',xml)
+        with ZipFile(io.BytesIO(raw)) as z:
+            xml=z.read('word/document.xml').decode();self.assertIn('08:15 AM',xml);self.assertIn('02:45 PM',xml)
+        self.assertEqual(self.record(rid)['cells'],original['cells'])
+        self.assertEqual(self.record(rid)['version'],original['version'])
+        forged={**draft,'rows':[{**draft['rows'][0],'row_key':'forged'},draft['rows'][1]]}
+        self.admin.request('/api/print-job',{'ids':[rid],'mode':'combined','draft':forged},expected=400)
+        stale={**draft,'rows':[{**r,'version':0} for r in draft['rows']]}
+        self.admin.request('/api/print-job',{'ids':[rid],'mode':'combined','draft':stale},expected=400)
+
     def test_shared_slip_overrides_are_validated_and_print_only(self):
         from zipfile import ZipFile
         ids = [self.admin.request('/api/new',{'cells':{'Subject':'Fictional slip '+str(i),'Assigned to':'ORD'}})['id'] for i in range(2)]

@@ -48,7 +48,15 @@
 - Keep the desktop workspace frame within the viewport. Scroll lower record,
   source and account lists independently; retain an accessible small-screen and
   high-zoom fallback. Workspace Back buttons restore department and filter context.
-- Keep contextual actions in keyboard-accessible three-dot menus. Preserve every
+- Keep table/list actions in keyboard-accessible three-dot menus. Document actions
+  use a three-line menu: bottom right in View, upper right in Edit. Preserve every
   underlying action and permission check; keep form submission/cancellation clear.
 - Date filtering uses the server's normalized routed_date, with registration date
   as the fallback only when Hard Copy Routed is blank; combine it with Year.
+
+- Multi-recipient assignments are grouped by division. Selected personnel receive
+  private access; only groups with no personnel are shared with that division.
+  Preserve legacy single assignments and validate all recipients on the host.
+- Multiple recipient rows for one subject use the original slip and allow
+  print-only date/time edits. Validate row keys and record versions; never write
+  printing overrides back into document records.

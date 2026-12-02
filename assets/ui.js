@@ -68,7 +68,7 @@
     if(wrap.hidden!==field.hidden)wrap.hidden=field.hidden;
     if((field.disabled||field.hidden)&&active?.control===control)close(false);
     trigger.setAttribute('aria-required',String(field.required));trigger.setAttribute('aria-label',labelFor(field));
-    text(caption,type==='select'?(field.selectedOptions[0]?.label||'Choose an option'):dateLabel(field.value));
+    text(caption,type==='select'?(field.multiple?([...field.selectedOptions].map(o=>o.label).join(', ')||field.dataset.placeholder||'Choose personnel'):(field.selectedOptions[0]?.label||'Choose an option')):dateLabel(field.value));
     wrap.classList.toggle('ui-placeholder',!field.value);updateValidity(control);
   }
   function close(restore=true) {
@@ -82,7 +82,7 @@
   function position() {
     if(!active)return;
     const {node,control}=active,r=control.trigger.getBoundingClientRect(),vw=document.documentElement.clientWidth,vh=window.innerHeight;
-    const menuWidth=control.type==='menu'?Math.max(168,Math.min(256,Math.max(...[...node.querySelectorAll('[role=menuitem]')].map(item=>item.textContent.trim().length),14)*7+64)):0;
+    const menuWidth=control.type==='menu'?Math.max(120,Math.min(256,Math.max(...[...node.querySelectorAll('[role=menuitem]')].map(item=>item.textContent.trim().length),4)*6.8+58)):0;
     const width=Math.min(control.type==='date'?320:control.type==='menu'?menuWidth:Math.max(r.width,260),vw-24);
     const needed=control.type==='date'?380:control.type==='menu'?Math.max(140,Math.min(360,node.scrollHeight)):260;
     const above=r.top-16,below=vh-r.bottom-16,up=below<needed&&above>below;
@@ -116,13 +116,15 @@
       if(field.disabled)return;
       if(active?.control===control){close();return;}
       const node=popup(control),list=document.createElement('div');list.id=node.id+'-list';list.className='ui-options';list.setAttribute('role','listbox');list.setAttribute('aria-label',labelFor(field));list.tabIndex=0;
+      if(field.multiple)list.setAttribute('aria-multiselectable','true');
       let visible=[],index=0,query='',search=null,typeahead='',lastTyped=0;
-      if(field.options.length>7){
+      if(field.multiple||field.options.length>7){
         const box=document.createElement('div');box.className='ui-picker-search';search=document.createElement('input');search.type='search';search.placeholder='Search choices…';search.setAttribute('aria-label','Search '+labelFor(field));box.append(search);node.append(box);
         search.addEventListener('input',()=>{query=search.value.toLocaleLowerCase();render();});
         search.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();list.focus({preventScroll:true});highlight(0);}else if(e.key==='Enter'){e.preventDefault();if(visible[index])choose(visible[index]);}});
       }
       node.append(list);
+      if(field.multiple){const done=button('Done','ui-multi-done');done.textContent='Done';done.onclick=()=>close();node.append(done);}
       function highlight(next) {
         if(!visible.length)return;
         index=Math.max(0,Math.min(next,visible.length-1));
@@ -130,7 +132,13 @@
         const option=list.querySelectorAll('[role=option]')[index];list.setAttribute('aria-activedescendant',option.id);
         if(typeof option.scrollIntoView==='function')option.scrollIntoView({block:'nearest'});
       }
-      function choose(option){if(!option.disabled)commit(control,option.value);}
+      function choose(option){
+        if(option.disabled)return;
+        if(!field.multiple){commit(control,option.value);return;}
+        const previousIndex=index;option.selected=!option.selected;
+        field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));
+        sync(control);render();highlight(previousIndex);
+      }
       function render() {
         list.replaceChildren();visible=[...field.options].filter(o=>!o.hidden&&!o.disabled&&!o.parentElement.disabled&&o.label.toLocaleLowerCase().includes(query));
         let group='';
@@ -246,7 +254,7 @@
       group.closest('.print-tray')?'Selected items actions':group.matches('.filter-actions')?'Filter actions':(card?.querySelector('h2')?.textContent||'List')+' actions');
     const wrap=document.createElement('span');wrap.className='ui-action-menu';
     const trigger=button(label,'ui-menu-trigger');trigger.title=label;trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded','false');
-    trigger.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
+    trigger.innerHTML=group.dataset.menuStyle==='lines'?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>':'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
     const panel=document.createElement('div');panel.className='ui-menu-items';panel.hidden=true;
     const control={field:wrap,wrap,trigger,type:'menu'};menus.set(group,control);
     items[0].before(wrap);let destructive=false;
@@ -295,7 +303,7 @@
     if(active&&!active.control.field.isConnected)close(false);
     document.querySelectorAll('#content .row-actions,#content .account-actions,#content .source-card > .tools,#content .page-heading > .tools,#content .card-head > .tools,#content .print-tray > .tools,#content .filter-actions,#dialog .document-actions').forEach(actionMenu);
     document.querySelectorAll('dialog textarea').forEach(field=>fitTextarea(field));
-    document.querySelectorAll('select:not([multiple]),input[type=date],input[type=file]:not([hidden])').forEach(field=>{
+    document.querySelectorAll('select,input[type=date],input[type=file]:not([hidden])').forEach(field=>{
       if(enhanced.has(field)||field.closest('.login,.ui-popover'))return;
       if(field.tagName==='SELECT')selectControl(field);else if(field.type==='date')dateControl(field);else fileControl(field);
     });

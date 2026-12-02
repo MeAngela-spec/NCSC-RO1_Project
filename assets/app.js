@@ -62,9 +62,9 @@ const statuses = ['For routing', 'Received', 'Pending', 'Ongoing', 'Completed', 
 const statusNames = {forrouting:'For routing',routed:'For routing',received:'Received',pending:'Pending',ongoing:'Ongoing',completed:'Completed',forcomment:'For Comment',forsignature:'For Signature'};
 const canonicalStatus = value => Object.hasOwn(statusNames,normalize(value)) ? statusNames[normalize(value)] : value || 'For routing';
 const statusOf = r => canonicalStatus(mapped(r, 'status'));
-const departmentName = code => code==='__unassigned__' ? 'Documents awaiting department assignment' : state.departments.find(d=>d.code===code)?.name || departments[code] || code;
+const departmentName = code => code==='__unassigned__' ? 'Documents awaiting division assignment' : state.departments.find(d=>d.code===code)?.name || departments[code] || code;
 const inDepartment = (record,code) => !code || (code==='__unassigned__' ? !record.departments?.length : record.departments?.includes(code));
-const inInbox = (record,scope=state.inboxScope) => scope==='personal' ? record.assigned_user_id===state.user.id : scope==='department' ? !record.assigned_user_id : true;
+const inInbox = (record,scope=state.inboxScope) => scope==='personal' ? (record.assigned_user_ids||[record.assigned_user_id]).includes(state.user.id) : scope==='department' ? (record.shared_divisions||(!record.assigned_user_id?record.departments:[])).includes(state.user.department) : true;
 const newBadge = record => record.is_new ? '<span class="new-badge">New</span>' : '';
 const inPeriod = record => (!state.year || String(record.year||String(record.created||'').slice(0,4))===state.year) && (!state.date || record.routed_date===state.date);
 function yearFilter() {
@@ -293,18 +293,18 @@ function render() {
     '<div><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong></div></div>' +
     '<div class="header-right"><div class="workspace-title"><strong>Document Routing &amp; Tracking System</strong></div><span class="department-chip">' + esc(u.department) + ' workspace</span></div></header>' +
     '<div class="workspace"><aside class="sidebar"><div class="sidebar-navigation"><p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation">' +
-    navItem('dashboard', 'Dashboard', 'grid') + navItem('documents', editor() ? 'Document register' : 'Assigned documents', 'file', state.rows.filter(inPeriod).length) +
-    (u.role==='staff'?'<button class="nav-item '+(state.page==='documents'&&state.inboxScope==='personal'?'active':'')+'" data-inbox-scope="personal">'+icon('user')+'My assignments<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'personal')).length+'</span></button><button class="nav-item '+(state.page==='documents'&&state.inboxScope==='department'?'active':'')+'" data-inbox-scope="department">'+icon('folder')+'Department inbox<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'department')).length+'</span></button>':'')+
-    (u.role!=='staff'?'<div class="settings-menu"><button type="button" class="nav-item settings-toggle '+(state.department?'active':'')+'" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Departments<span class="nav-chevron">'+icon('chevron')+'</span></button>'+
+    navItem('dashboard', 'Dashboard', 'grid') + navItem('documents', editor() ? 'Document Register' : 'Assigned documents', 'file', state.rows.filter(inPeriod).length) +
+    (u.role==='staff'?'<button class="nav-item '+(state.page==='documents'&&state.inboxScope==='personal'?'active':'')+'" data-inbox-scope="personal">'+icon('user')+'My Assignments<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'personal')).length+'</span></button><button class="nav-item '+(state.page==='documents'&&state.inboxScope==='department'?'active':'')+'" data-inbox-scope="department">'+icon('folder')+'Division Inbox<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'department')).length+'</span></button>':'')+
+    (u.role!=='staff'?'<div class="settings-menu"><button type="button" class="nav-item settings-toggle '+(state.department?'active':'')+'" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button>'+
     '<div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(d=>
       '<button type="button" class="nav-item '+(state.page==='documents'&&state.department===d.code?'active':'')+'" data-department="'+esc(d.code)+'" title="'+esc(d.name)+'"'+(state.page==='documents'&&state.department===d.code?' aria-current="page"':'')+'>'+icon('file')+esc(d.code)+'<span class="count">'+state.rows.filter(r=>inPeriod(r)&&r.departments?.includes(d.code)).length+'</span></button>').join('')+'</div></div>':'')+
-    (editor() ? navItem('imports', 'Imported files', 'upload') : '') +
+    (editor() ? navItem('imports', 'Imported Files', 'upload') : '') +
     '<div class="settings-menu"><button type="button" class="nav-item settings-toggle '+(['accounts','deleted'].includes(state.page)?'active':'')+'" data-action="settings" aria-expanded="'+state.settingsOpen+'" aria-controls="settingsMenu">'+icon('settings')+'Settings<span class="nav-chevron">'+icon('chevron')+'</span></button>'+
     '<div id="settingsMenu" class="settings-items" '+(!state.settingsOpen?'hidden':'')+'>'+
-    (u.role === 'admin' ? navItem('accounts', 'Account management', 'users') : '') +
+    (u.role === 'admin' ? navItem('accounts', 'Account Management', 'users') : '') +
     '<button class="nav-item" data-action="password">'+icon('lock')+'Change password</button>'+
-    '<button class="nav-item" data-action="guide">'+icon('help')+'Quick guide</button>'+
-    (editor() ? navItem('deleted', 'Deleted documents', 'trash',state.deleted.length || undefined) : '') +
+    '<button class="nav-item" data-action="guide">'+icon('help')+'User Guide</button>'+
+    (editor() ? navItem('deleted', 'Deleted Documents', 'trash',state.deleted.length || undefined) : '') +
     '</div></div></nav></div><div class="sidebar-bottom">'+
     '<div class="profile"><span class="avatar">'+esc(u.department)+'</span><div><strong title="'+esc(u.name)+'">'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.department)+'</small></div></div>'+
     '<button class="nav-item logout-item" data-action="logout">'+icon('logout')+'Log out</button>'+
@@ -342,30 +342,30 @@ function renderDashboard() {
   if (state.user.role==='staff') return renderStaffDashboard();
   const summaries=state.departments.map(d=>({code:d.code,name:d.name,count:state.rows.filter(r=>inPeriod(r)&&inDepartment(r,d.code)).length}));
   const unassigned=state.rows.filter(r=>inPeriod(r)&&!r.departments?.length).length;
-  if (unassigned) summaries.push({code:'__unassigned__',name:'Awaiting department assignment',count:unassigned});
+  if (unassigned) summaries.push({code:'__unassigned__',name:'Awaiting division assignment',count:unassigned});
   $('content').innerHTML = pageHeading('Dashboard', departmentName(state.user.department),
     yearFilter()+dateFilter()+(editor() ? button('New document', 'new', '', 'plus') + button('Import file', 'import', 'primary', 'upload') : button('Refresh', 'refresh', '', 'refresh'))) +
-    statsMarkup() + '<section class="card workspace-panel department-panel"><div class="card-head"><div><h2>Department summary</h2><small>Open a department to view its documents.</small></div>' +
+    statsMarkup() + '<section class="card workspace-panel department-panel"><div class="card-head"><div><h2>Division Summary</h2><small>Open a division to view its documents.</small></div>' +
     button('View register', 'register', 'link') + '</div>' +
     '<div class="department-summary-grid">'+summaries.map(d=>'<button type="button" class="department-summary" data-department="'+esc(d.code)+'" aria-label="'+esc(d.code==='__unassigned__'?'Unassigned documents':d.code+' Documents')+' — '+d.count+'">'+
       '<span class="stat-icon">'+icon('folder')+'</span><span class="department-summary-copy"><strong>'+esc(d.code==='__unassigned__'?'Unassigned documents':d.code+' Documents')+'</strong><small>'+esc(d.name)+'</small></span><span class="department-total">'+d.count+'</span>'+icon('chevron')+'</button>').join('')+'</div>'+
-    '<p class="department-summary-note">Counts include accessible active documents. A document assigned to multiple departments appears in each matching department.</p></section>';
+    '<p class="department-summary-note">Counts include accessible active documents. A document assigned to multiple divisions appears in each matching division.</p></section>';
 }
 function renderStaffDashboard() {
-  const sections=[['personal','My assignments','Documents assigned specifically to your account.'],['department','Department inbox','Shared documents with no specific staff assignment.']];
+  const sections=[['personal','My Assignments','Documents assigned specifically to your account.'],['department','Division Inbox','Documents shared with your division, with no selected personnel in that division.']];
   $('content').innerHTML=pageHeading('Dashboard',departmentName(state.user.department),yearFilter()+dateFilter()+button('Refresh','refresh','','refresh'))+statsMarkup()+
     '<div class="staff-inboxes workspace-panel">'+sections.map(([scope,title,description])=>{
       const rows=state.rows.filter(r=>inPeriod(r)&&inInbox(r,scope));
       return '<section class="card"><div class="card-head"><div><h2>'+title+' <span class="inbox-total">'+rows.length+'</span></h2><small>'+description+'</small></div><button class="btn link" data-inbox-scope="'+scope+'">View all</button></div>'+
         '<div class="inbox-summary"><span>'+rows.filter(r=>r.is_new).length+' new · '+rows.filter(r=>statusOf(r)==='Pending').length+' pending · '+rows.filter(r=>statusOf(r)==='Completed').length+' completed</span></div>'+
-        (rows.length?'<div class="assignment-list">'+rows.slice(0,5).map(r=>'<button type="button" class="assignment-card" data-record="'+r.id+'">'+newBadge(r)+'<strong>'+esc(subjectOf(r))+'</strong><small>'+esc(refOf(r))+'</small>'+pill(statusOf(r))+'</button>').join('')+'</div>':'<div class="account-group-empty">No '+(scope==='personal'?'personal assignments':'shared department documents')+' yet.</div>')+'</section>';
+        (rows.length?'<div class="assignment-list">'+rows.slice(0,5).map(r=>'<button type="button" class="assignment-card" data-record="'+r.id+'">'+newBadge(r)+'<strong>'+esc(subjectOf(r))+'</strong><small>'+esc(refOf(r))+'</small>'+pill(statusOf(r))+'</button>').join('')+'</div>':'<div class="account-group-empty">No '+(scope==='personal'?'personal assignments':'shared division documents')+' yet.</div>')+'</section>';
     }).join('')+'</div>';
 }
 function emptyMarkup(deleted = false) {
   return '<div class="empty"><div class="empty-icon">' + icon(deleted ? 'trash' : 'folder') + '</div><h2>' +
     (deleted ? 'No deleted documents' : state.user.role === 'staff' ? 'No assigned documents yet' : 'Your register starts here') +
     '</h2><p>' + (deleted ? 'Documents moved here can be restored with their files and history.' :
-      state.user.role === 'staff' ? 'Documents routed to your department will appear here. Use Refresh to load the latest assignments.' :
+      state.user.role === 'staff' ? 'Documents routed to your division will appear here. Use Refresh to load the latest assignments.' :
       'Import your existing Excel matrix or an incoming document. Review the rows, then start tracking and routing.') +
     '</p>' + (!deleted && editor() ? button('Import your first file', 'import', 'primary', 'upload') : '') + '</div>';
 }
@@ -392,7 +392,7 @@ function renderDocuments() {
   const deleted = state.page === 'deleted';
   const relevantIds=new Set((deleted?state.deleted:state.rows).filter(r=>inPeriod(r)&&inDepartment(r,state.department)&&inInbox(r)).map(r=>r.collection_id));
   const worksheets=state.collections.filter(c=>relevantIds.has(c.id));
-  const title = deleted ? 'Deleted documents' : state.inboxScope==='personal' ? 'My assignments' : state.inboxScope==='department' ? 'Department inbox' : state.department==='__unassigned__' ? 'Unassigned documents' : state.department ? state.department+' documents' : editor() ? 'Document register' : 'Assigned documents';
+  const title = deleted ? 'Deleted Documents' : state.inboxScope==='personal' ? 'My Assignments' : state.inboxScope==='department' ? 'Division Inbox' : state.department==='__unassigned__' ? 'Unassigned documents' : state.department ? state.department+' documents' : editor() ? 'Document Register' : 'Assigned documents';
   const actionsMarkup = deleted ? '' : editor() ?
     button('New document', 'new', '', 'plus') + button('Import file', 'import', 'primary', 'upload') :
     button('Refresh', 'refresh', '', 'refresh');
@@ -444,7 +444,7 @@ function drawRows() {
     '<tr class="'+(selection.has(r.id)?'selected-row':'')+'" '+(picking?'data-select-row="'+r.id+'" tabindex="0" aria-selected="'+selection.has(r.id)+'"':'')+'>'+
     '<td class="row-number-cell"><span class="row-number '+(selection.has(r.id)?'picked':'')+'">'+esc(rowNumber(r,index))+'</span></td>'+
     fields.map(column => '<td'+(column===r.mappings.subject?' class="cell-subject"':column===r.mappings.reference?' class="ref"':'')+'>'+
-      (column==='MOV 1'||column==='MOV 2'?movMarkup(r,column):column===r.mappings.status?pill(statusOf(r)):column===r.mappings.assigned?esc(r.cells[column]||'')+(r.assigned_staff?'<small class="assigned-person">'+esc(r.assigned_staff.name)+'</small>':''):
+      (column==='MOV 1'||column==='MOV 2'?movMarkup(r,column):column===r.mappings.status?pill(statusOf(r)):column===r.mappings.assigned?esc(r.cells[column]||'')+((r.assigned_personnel?.length||r.assigned_staff)?'<small class="assigned-person">'+esc((r.assigned_personnel||[r.assigned_staff]).map(p=>p.name).join(', '))+'</small>':''):
        column===r.mappings.subject?'<div class="document-subject">'+newBadge(r)+( !deleted&&!picking?'<button class="subject-link" data-record="'+r.id+'">'+esc(r.cells[column]||'')+'</button>':esc(r.cells[column]||''))+'</div>':esc(r.cells[column]||''))+'</td>').join('')+
     '<td class="action-cell">'+(picking?'<span class="row-prompt">'+(selection.has(r.id)?'Selected':'Click row to select')+'</span>':deleted?'<div class="row-actions"><button class="btn edit-button" data-restore="'+r.id+'">Restore</button>'+(state.user.role==='admin'?'<button class="btn danger" data-purge-record="'+r.id+'" title="Delete permanently">Delete</button>':'')+'</div>':
       '<div class="row-actions"><button class="btn view-button" data-record="'+r.id+'" aria-label="View '+esc(refOf(r))+'">View</button>'+(state.user.role!=='viewer'?'<button class="btn edit-button" data-edit-record="'+r.id+'" aria-label="Edit '+esc(refOf(r))+'">Edit</button>':'')+'</div>')+'</td></tr>').join('') ||
@@ -467,15 +467,15 @@ function renderImports() {
   const collections=state.collections.filter(c=>c.count>0);
   const available=new Set(collections.map(c=>c.id));
   for (const id of state.importSelected) if (!available.has(id)) state.importSelected.delete(id);
-  $('content').innerHTML = pageHeading('Imported files', 'Manage the worksheets and tables added to the register.',
+  $('content').innerHTML = pageHeading('Imported Files', 'Manage the worksheets and tables added to the register.',
     button('Import file', 'import', 'primary', 'upload')) + '<section class="card workspace-panel imports-panel">' +
-    (collections.length ? '<div class="card-head"><div><h2>Source worksheets</h2><small>Delete a worksheet to move its active documents to Deleted documents. Source files and history are retained.</small></div>'+button(state.importSelecting?'Done selecting':'Select files','selectimports',state.importSelecting?'primary':'','file')+'</div>'+
+    (collections.length ? '<div class="card-head"><div><h2>Source worksheets</h2><small>Delete a worksheet to move its active documents to Deleted Documents. Source files and history are retained.</small></div>'+button(state.importSelecting?'Done selecting':'Select files','selectimports',state.importSelecting?'primary':'','file')+'</div>'+
       (state.importSelecting?'<div class="selection-instructions"><span>Click a source card to select it.</span>'+button('Select all','selectallimports','link')+'</div>':'')+
       (state.importSelected.size?'<div class="print-tray"><div class="tray-summary"><strong>'+state.importSelected.size+' source(s) selected</strong><span>'+collections.filter(c=>state.importSelected.has(c.id)).reduce((sum,c)=>sum+c.count,0)+' active documents</span></div><div class="tools">'+button('Delete selected','deleteimports','danger','trash')+button('Clear selection','clearimports','link')+'</div></div>':'')+
       '<div class="source-list"'+(state.importSelecting?' role="group" aria-label="Select imported sources"':'')+'>'+collections.map(c => '<div class="source-card '+(state.importSelected.has(c.id)?'selected-source':'')+'"'+(state.importSelecting?' data-select-import="'+c.id+'" tabindex="0" role="button" aria-pressed="'+state.importSelected.has(c.id)+'"':'')+'><div><strong>' + esc(c.name) +
       '</strong><p>' + c.count + ' records · ' + c.columns.length + ' columns · Imported ' + esc(formatDate(c.created)) +
       '</p></div><div class="tools">'+(state.importSelecting?'<span class="row-prompt">'+(state.importSelected.has(c.id)?'Selected':'Click to select')+'</span>':'<button class="btn view-button" data-source="' + c.id + '">View records</button><button class="btn" data-map="' +
-      c.id + '">Worksheet settings</button><button class="btn danger" data-delete-import="'+c.id+'">Delete</button>')+'</div></div>').join('')+'</div>' : '<div class="empty"><h2>No active imported sources</h2><p>Import a file to begin. Deleted documents and their source files remain available in Settings.</p>'+button('Import file','import','primary','upload')+'</div>') + '</section>';
+      c.id + '">Worksheet settings</button><button class="btn danger" data-delete-import="'+c.id+'">Delete</button>')+'</div></div>').join('')+'</div>' : '<div class="empty"><h2>No active imported sources</h2><p>Import a file to begin. Deleted Documents and their source files remain available in Settings.</p>'+button('Import file','import','primary','upload')+'</div>') + '</section>';
 }
 function toggleImport(id) {
   if (state.importSelected.has(id)) state.importSelected.delete(id); else state.importSelected.add(id);
@@ -491,7 +491,7 @@ function deleteImportedSources(ids=[...state.importSelected]) {
   const count=sources.reduce((sum,c)=>sum+c.count,0);
   modal('Delete selected sources?',sources.length+' source(s) · '+count+' active document(s)',
     '<ul class="confirmation-list">'+sources.slice(0,5).map(c=>'<li><strong>'+esc(c.name)+'</strong><span>'+c.count+' active document(s)</span></li>').join('')+'</ul>'+
-    '<p class="notice">These documents move to Deleted documents together. Their source files, attachments and history are kept. Restore documents there if needed.</p>',
+    '<p class="notice">These documents move to Deleted Documents together. Their source files, attachments and history are kept. Restore documents there if needed.</p>',
     button('Cancel','close')+button('Move '+count+' to Deleted','confirmdeleteimports','danger','trash'),'compact');
   $('dialog').dataset.batch=JSON.stringify(sources.map(c=>({id:c.id,revision:c.revision})));
 }
@@ -507,7 +507,7 @@ function deletedBatchDialog(purge=false) {
   const confirmation='DELETE '+rows.length;
   modal(purge?'Delete selected documents permanently?':'Restore selected documents?',rows.length+' document(s) selected',
     '<ul class="confirmation-list">'+rows.slice(0,5).map(r=>'<li><strong>'+esc(refOf(r))+'</strong><span>'+esc(subjectOf(r))+'</span></li>').join('')+(rows.length>5?'<li>And '+(rows.length-5)+' more</li>':'')+'</ul>'+
-    (purge?'<p class="error">This removes the selected documents, their owned attachments and history permanently. Shared source files are kept while another document uses them.</p><form id="deletedBatchForm" class="stack"><label>Type '+confirmation+' to confirm<input name="confirmation" required autocomplete="off" spellcheck="false" placeholder="'+confirmation+'"></label></form>':'<p class="notice">These documents return to the register and their department folders with files, assignments and history.</p><form id="deletedBatchForm"></form>'),
+    (purge?'<p class="error">This removes the selected documents, their owned attachments and history permanently. Shared source files are kept while another document uses them.</p><form id="deletedBatchForm" class="stack"><label>Type '+confirmation+' to confirm<input name="confirmation" required autocomplete="off" spellcheck="false" placeholder="'+confirmation+'"></label></form>':'<p class="notice">These documents return to the register and their division folders with files, assignments and history.</p><form id="deletedBatchForm"></form>'),
     button('Cancel','close')+'<button form="deletedBatchForm" class="btn '+(purge?'danger':'primary')+'">'+(purge?'Delete permanently':'Restore '+rows.length+' documents')+'</button>','compact');
   const items=rows.map(r=>({id:r.id,version:r.version}));
   $('deletedBatchForm').onsubmit=async e=>{
@@ -682,20 +682,51 @@ function safeLinks(text) {
   const urls = String(text || '').match(/https?:\/\/[^\s\]]+/g) || [];
   return urls.map(url => '<a href="' + esc(url) + '" target="_blank" rel="noopener">Open linked document</a>').join(' · ');
 }
+function recordAssignments(record,value='') {
+  if(record.assignments)return record.assignments.map(g=>({division:g.division,user_ids:[...g.user_ids]}));
+  return state.departments.filter(d=>String(value).toUpperCase().split(/\s*[/,;]\s*/).some(part=>[d.code,d.name.toUpperCase(),...(d.code==='OPS'?['OPERATIONS']:[])].includes(part))).map(d=>({division:d.code,user_ids:record.assigned_user_id?[record.assigned_user_id]:[]}));
+}
+function personnelOptions(code,ids,historical) {
+  const members=state.directory.filter(u=>u.department.toUpperCase()===code);
+  for(const person of historical||[])if(ids.includes(person.id)&&!members.some(u=>u.id===person.id))members.push(person);
+  return members.map(u=>'<option value="'+u.id+'" '+(ids.includes(u.id)?'selected':'')+'>'+esc(u.name+(u.archived_at||u.active===0?' (inactive)':''))+'</option>').join('');
+}
+function divisionOptions(groups,current) {
+  const value=groups[current].division;
+  return '<option value="">Choose division</option>'+state.departments.map(d=>'<option value="'+esc(d.code)+'" '+(d.code===value?'selected ':'')+(groups.some((g,i)=>i!==current&&g.division===d.code)?'disabled':'')+'>'+esc(d.code+' — '+d.name)+'</option>').join('');
+}
+function syncDivisionOptions(editor) {
+  const selects=[...editor.querySelectorAll('[data-recipient-division]')];
+  for(const field of selects)for(const option of field.options)option.disabled=Boolean(option.value&&selects.some(other=>other!==field&&other.value===option.value));
+}
+function recipientEditor(name,value,record) {
+  const groups=recordAssignments(record,value);if(!groups.length)groups.push({division:'',user_ids:[]});
+  return '<span class="recipient-editor" data-assignment-editor><input type="hidden" name="'+name+'" value="'+esc(groups.map(g=>g.division).filter(Boolean).join(' / '))+'">'+
+    groups.map((g,i)=>'<span class="recipient-row"><label>Division<select data-recipient-division name="recipientDivision'+i+'" aria-label="Division '+(i+1)+'">'+divisionOptions(groups,i)+'</select></label>'+
+      '<label>Personnel <span class="optional-label">(optional)</span><select multiple data-recipient-users name="recipientUsers'+i+'" aria-label="Personnel for division '+(i+1)+'" data-placeholder="Shared division assignment" '+(!g.division?'disabled':'')+'>'+personnelOptions(g.division,g.user_ids,record.assigned_personnel)+'</select></label>'+
+      '<button type="button" class="btn icon recipient-remove" data-action="removerecipient" data-index="'+i+'" aria-label="Remove division '+(i+1)+'">'+icon('close')+'</button></span>').join('')+
+    '<span class="recipient-help">'+button('Add division','addrecipient','link','plus')+'<small>Select several personnel, or leave blank for the division inbox.</small></span></span>';
+}
+function readRecipients(form,includeEmpty=false) {
+  return [...form.querySelectorAll('.recipient-row')].map(row=>({division:row.querySelector('[data-recipient-division]').value,user_ids:[...row.querySelector('[data-recipient-users]').selectedOptions].map(o=>Number(o.value))})).filter(g=>includeEmpty||g.division);
+}
+function syncRecipientValue(editor) {
+  editor.querySelector('input[type=hidden]').value=readRecipients(editor).map(g=>g.division).join(' / ');
+}
+function changeRecipients(removeIndex=null) {
+  const isNew=Boolean($('newForm'));if(isNew)captureNewDocument();else captureDraft();
+  const draft=isNew?state.newDraft:state,groups=isNew?(draft.assignments||[]):state.draftAssignments;
+  if(removeIndex===null&&groups.some(g=>!g.division)){toast('Choose the division in the empty row first.');return;}
+  const next=groups.map(g=>({division:g.division,user_ids:[...g.user_ids]}));
+  if(removeIndex===null)next.push({division:'',user_ids:[]});else next.splice(removeIndex,1);
+  if(isNew){draft.assignments=next;renderNewDocument();}else{state.draftAssignments=next;renderRecord();}
+  state.dirty=true;
+}
 function fieldControl(column, value, index, record, writable) {
   const key = Object.keys(record.mappings).find(k => record.mappings[k] === column);
   const name = 'cell' + index;
   if (!writable) return '<textarea name="' + name + '" readonly>' + esc(value) + '</textarea>';
-  if (key === 'assigned') {
-    const choices=[['','Not assigned yet'],...state.departments.map(d=>[d.code,d.code+' — '+d.name])];
-    if (value && !choices.some(([v])=>v===value)) choices.push([value,value+' (imported assignment)']);
-    const staffId=record.assigned_user_id || '', historical=record.assigned_staff;
-    const staff=state.directory.filter(u=>u.department.toUpperCase()===value.toUpperCase());
-    if (historical && String(historical.id)===String(staffId) && !staff.some(u=>u.id===historical.id) && record.departments?.includes(historical.department.toUpperCase())) staff.push(historical);
-    return '<span class="assignment-fields"><span class="assignment-label">Department</span><select name="'+name+'" data-assignment-department aria-label="Assigned department">'+opts(choices,value)+'</select>'+
-      '<span class="assignment-label">Specific staff (optional)</span><select name="assignedStaff" aria-label="Assigned staff" '+(!value?'disabled':'')+'>'+opts([['','Department assignment only'],...staff.map(u=>[String(u.id),u.name+' · '+u.username+(u.archived_at||!u.active&&u.active!==undefined?' (inactive)':'')])],String(staffId))+'</select>'+
-      '<small>Choose a specific staff member for a private assignment, or leave blank to share with the department.</small></span>';
-  }
+  if (key === 'assigned') return recipientEditor(name,value,record);
   if (column === 'Action Taken') {
     const choices = actions.map((a,i)=>(i+1)+' - '+a);
     const custom = Boolean(value && !choices.includes(value));
@@ -730,12 +761,12 @@ function formCell(form, index) {
 }
 document.addEventListener('change', e => {
   const form = e.target.form;
-  if (e.target.hasAttribute('data-assignment-department')) {
-    const staff=form.elements.assignedStaff;
-    staff.disabled=!e.target.value;
-    staff.innerHTML=opts([['','Department assignment only'],...state.directory.filter(u=>u.department.toUpperCase()===e.target.value.toUpperCase()).map(u=>[String(u.id),u.name+' · '+u.username])]);
-    return;
+  if (e.target.hasAttribute('data-recipient-division')) {
+    const row=e.target.closest('.recipient-row'),staff=row.querySelector('[data-recipient-users]');
+    staff.innerHTML=personnelOptions(e.target.value,[],[]);staff.disabled=!e.target.value;
+    syncRecipientValue(e.target.closest('[data-assignment-editor]'));syncDivisionOptions(e.target.closest('[data-assignment-editor]'));return;
   }
+  if(e.target.hasAttribute('data-recipient-users')) {syncRecipientValue(e.target.closest('[data-assignment-editor]'));return;}
   if (e.target.dataset.actionSelect || e.target.dataset.actionPreset) {
     const name = e.target.dataset.actionSelect || e.target.dataset.actionPreset;
     const active = form.elements[name].value === '__custom__';
@@ -758,7 +789,7 @@ async function openRecord(id, tab = 'details', editing = false) {
   state.record = await api('/api/record/' + id);
   state.draft = {...state.record.cells};
   state.draftComment=state.record.comment_text||'';
-  state.draftAssignedStaff = state.record.assigned_user_id;
+  state.draftAssignments = recordAssignments(state.record);
   state.dirty = false;
   renderRecord(tab);
 }
@@ -785,11 +816,12 @@ function renderRecord(tab = 'details') {
       return '<div class="display-field" data-field-kind="'+fieldKind(column,r.mappings)+'"><span class="field-label">' + esc(isRowNumber(column)?'No.':column) + '</span><div class="display-value">' +
         (evidence ? movMarkup(r,column) : esc(value || '—')) + '</div></div>';
     }
-    return '<label data-field-kind="'+fieldKind(column,r.mappings)+'">' + esc(column) +
-      fieldControl(column,value,index,{...r,assigned_user_id:state.draftAssignedStaff},true) +
+    const tag=column===r.mappings.assigned?'div':'label';
+    return '<'+tag+' class="'+(tag==='div'?'recipient-field full':'')+'" data-field-kind="'+fieldKind(column,r.mappings)+'"><span class="field-label">' + esc(column) + '</span>'+
+      fieldControl(column,value,index,{...r,assignments:state.draftAssignments},true) +
       (evidence ? '<small>Enter a link or note here. Use Files & MOVs to upload supporting files.</small>' + movMarkup(r,column,true) : '') +
-      '</label>';
-  }).join('') + (!state.editing || !writable.has(r.mappings.assigned) ? '<div class="display-field"><span class="field-label">Assigned staff</span><div class="display-value">'+esc(r.assigned_staff?r.assigned_staff.name+' · '+r.assigned_staff.department+(r.assigned_staff.archived_at||!r.assigned_staff.active?' (inactive account)':''):'Department assignment only')+'</div></div>' : '') + commentField(state.draftComment,state.editing&&!deleted&&r.editable_columns.length,canonicalStatus(state.draft?.[r.mappings.status])) + (r.acknowledged_at?'<p class="acknowledgement-note full">Acknowledged by '+esc(r.acknowledged_by)+' · '+esc(formatDate(r.acknowledged_at))+'</p>':'')+'</form>';
+      '</'+tag+'>';
+  }).join('') + (!state.editing || !writable.has(r.mappings.assigned) ? '<div class="display-field"><span class="field-label">Assigned staff</span><div class="display-value">'+esc((r.assigned_personnel||[r.assigned_staff].filter(Boolean)).map(p=>p.name+' · '+p.department+(p.archived_at||p.active===0?' (inactive account)':'')).join('\n')||'Division assignment only')+'</div></div>' : '') + commentField(state.draftComment,state.editing&&!deleted&&r.editable_columns.length,canonicalStatus(state.draft?.[r.mappings.status])) + (r.acknowledged_at?'<p class="acknowledgement-note full">Acknowledged by '+esc(r.acknowledged_by)+' · '+esc(formatDate(r.acknowledged_at))+'</p>':'')+'</form>';
   const files = '<section><div class="files">' +
     (r.files.length ? r.files.map(f => '<div class="file-row">' + icon('file') + fileLink(f) + '<small>' + esc(f.kind === 'MOV' ? 'MOV ' + f.slot : f.kind) + '</small></div>').join('') : '<p class="muted">No attachments yet.</p>') + '</div></section>' +
     (!deleted && r.editable_columns.length ? '<section class="section"><h3>Add a document or MOV</h3><form id="attachForm" class="grid">' +
@@ -797,28 +829,31 @@ function renderRecord(tab = 'details') {
       '<div class="full"><button class="btn primary">Upload attachments</button></div></form></section>' : '');
   const history = '<ol class="timeline">' + r.events.slice().reverse().map(e =>
     '<li><strong>' + esc(e.message) + '</strong><small>' + esc(e.actor) + ' · ' + esc(formatDate(e.at)) + '</small></li>').join('') + '</ol>';
-  modal(state.editing ? 'Edit document' : 'View document', refOf(r),
-    banner + (deleted ? '<p class="notice">This document is in Deleted documents. Restore it to make changes.</p>' : '') +
-    '<div class="doc-tabs" role="tablist">' + tabs.map(([key, label]) =>
-      '<button type="button" role="tab" aria-selected="' + (tab === key) + '" class="doc-tab ' + (tab === key ? 'active' : '') +
-      '" data-tab="' + key + '">' + label + (key === 'files' ? ' (' + r.files.length + ')' : '') + '</button>').join('') + '</div>' +
-    (tab === 'details' ? fields + sourceRecordInfo(r) + attachmentSummary(r) : tab === 'files' ? files : history),
-    '<div class="document-actions" data-menu-label="Document actions">'+
+  const documentActions = '<div class="document-actions" data-menu-label="Document actions" data-menu-style="lines">'+
     (editor() && !deleted && state.editing ? button('Delete', 'delete', 'danger', 'trash') : '') +
     (state.user.role==='staff' && !deleted && r.is_new ?
       button('Acknowledge document', 'acknowledge', 'primary', 'check') : '') +
     button('Print slip', 'printslip', '', 'print') +
     '<a class="btn" href="/api/docx/' + r.id + '">' + icon('download') + 'Download</a>' +
     (!state.editing && !deleted && r.editable_columns.length ?
-      button('Edit document', 'editrecord', 'primary', 'edit') : '') + '</div>'+
-    (writable.size && tab === 'details' ? button('Cancel edit', 'canceledit') + '<button class="btn primary" form="recordForm">Save changes</button>' : button('Close', 'close')),'document');
+      button('Edit document', 'editrecord', 'primary', 'edit') : '') + '</div>';
+  modal(state.editing ? 'Edit document' : 'View document', refOf(r),
+    banner + (deleted ? '<p class="notice">This document is in Deleted Documents. Restore it to make changes.</p>' : '') +
+    '<div class="doc-tabs" role="tablist">' + tabs.map(([key, label]) =>
+      '<button type="button" role="tab" aria-selected="' + (tab === key) + '" class="doc-tab ' + (tab === key ? 'active' : '') +
+      '" data-tab="' + key + '">' + label + (key === 'files' ? ' (' + r.files.length + ')' : '') + '</button>').join('') + '</div>' +
+    (tab === 'details' ? fields + sourceRecordInfo(r) + attachmentSummary(r) : tab === 'files' ? files : history),
+    (state.editing?'':documentActions)+
+    (writable.size && tab === 'details' ? button('Cancel edit', 'canceledit') + '<button class="btn primary" form="recordForm">Save changes</button>' : ''),'document');
+  $('dialog').dataset.size=state.editing?'document-edit':'document-view';
+  if(state.editing){const holder=document.createElement('div');holder.className='dialog-header-actions';holder.innerHTML=documentActions;$('dialog').querySelector('header > button').before(holder);}
   if ($('recordForm')) $('recordForm').onsubmit = async e => {
     e.preventDefault();
     if (!state.editing || !e.submitter) return;
     e.submitter.disabled = true;
     try {
       const cells = {...r.cells, ...Object.fromEntries(r.columns.filter(column => column !== r.mappings.reference && writable.has(column)).map(column => [column, formCell(e.target,r.columns.indexOf(column))]))};
-      await api('/api/save', {id:r.id, version:r.version, cells, comment_text:e.target.elements.commentText?.value??state.draftComment, ...(e.target.elements.assignedStaff?{assigned_user_id:e.target.elements.assignedStaff.value||null}:{})});
+      await api('/api/save', {id:r.id, version:r.version, cells, comment_text:e.target.elements.commentText?.value??state.draftComment, ...(e.target.querySelector('[data-assignment-editor]')?{assignments:readRecipients(e.target)}:{})});
       await loadData(); render(); await openRecord(r.id);
       toast('Document updated.');
     } catch (err) { showError(err); e.submitter.disabled = false; }
@@ -859,7 +894,7 @@ function captureNewDocument() {
   const draft=state.newDraft, form=$('newForm');
   if (!draft || !form) return;
   draft.columns.forEach((column,index)=>{ if (form.elements['cell'+index]) draft.cells[column]=formCell(form,index); });
-  draft.assigned_user_id=form.elements.assignedStaff?.value||null;
+  draft.assignments=readRecipients(form,true);
   draft.comment_text=form.elements.commentText?.value||'';
 }
 function sourceDetails(info) {
@@ -875,13 +910,13 @@ function sourceRecordInfo(record) {
 function renderNewDocument() {
   const draft=state.newDraft;
   const {collection,columns,mappings}=draft;
-  const record={columns,mappings,assigned_user_id:draft.assigned_user_id};
+  const record={columns,mappings,assigned_user_id:draft.assigned_user_id,assignments:draft.assignments};
   const excluded=new Set([mappings.reference,'Action Taken','MOV 1','MOV 2',...columns.filter(isRowNumber)]);
   const fields=columns.filter(c=>!excluded.has(c));
   const ordered=[mappings.subject,mappings.hard,mappings.status,mappings.assigned,mappings.action,...fields.filter(c=>![mappings.subject,mappings.hard,mappings.status,mappings.assigned,mappings.action].includes(c))].filter(c=>fields.includes(c));
   const source=draft.source;
-  const importPanel='<section class="source-intake file-drop"><div class="source-intake-head"><span class="source-intake-icon">'+icon('upload')+'</span><div><h3>'+ (source?'Source file ready for review':'Start from an email or file')+'</h3><p>'+ (source?esc(source.info.filename):'Optional: use a saved email or file to fill in available details.')+'</p></div>'+button(source?'Replace file':'Import email or file','sourcefile',source?'':'primary','upload')+'</div>'+
-    '<input id="newSourceFile" type="file" aria-label="Import email or document source" hidden><p class="source-drop-hint">Drag and drop an email or file here · One source file at a time · Up to 25 MB</p>'+
+  const importPanel='<section class="source-intake file-drop'+(source?' source-ready':'')+'"><div class="source-intake-head"><span class="source-intake-icon">'+icon('upload')+'</span><div><h3>'+ (source?'Source file ready for review':'Import source (optional)')+'</h3><p>'+ (source?esc(source.info.filename):'Fill available details from your file.')+'</p></div>'+button(source?'Replace file':'Browse','sourcefile',source?'':'primary','upload')+'</div>'+
+    '<input id="newSourceFile" type="file" aria-label="Import email or document source" hidden><p class="source-drop-hint">Or drop a file here · Up to 25 MB</p>'+
     (source?'<div class="source-intake-body">'+source.warnings.map(w=>'<p class="notice">'+esc(w)+'</p>').join('')+
       (source.candidates.length>1?'<label>Source row to register<select id="sourceRow">'+opts(source.candidates.map((c,i)=>[String(i),c.label]),String(draft.sourceRow))+'</select></label>':'')+
       sourceDetails(source.info)+
@@ -890,8 +925,8 @@ function renderNewDocument() {
       '<p class="source-review-note">Review the subject and routing below. The original source and extracted attachments will be saved with this document.</p></div>':'')+'</section>';
   modal('New document',collection?collection.name:'Register correspondence for routing',importPanel+
     '<form id="newForm" class="grid document-fields new-document-form"><div class="reference-band"><span>Reference no.</span><strong>Generated automatically on save</strong><small>Action Taken and supporting MOVs can be added after registration.</small></div>'+
-    ordered.map(c=>'<label data-field-kind="'+fieldKind(c,mappings)+'" '+([mappings.subject,mappings.action].includes(c)?'class="full"':'')+'>'+esc(c)+fieldControl(c,draft.cells[c]||'',columns.indexOf(c),record,true)+'</label>').join('')+commentField(draft.comment_text||'',true,canonicalStatus(draft.cells[mappings.status]))+'</form>',
-    button('Cancel','close')+'<button form="newForm" class="btn primary">Register document</button>','document');
+    ordered.map(c=>{const tag=c===mappings.assigned?'div':'label';return '<'+tag+' data-field-kind="'+fieldKind(c,mappings)+'" class="'+([mappings.subject,mappings.action,mappings.assigned].includes(c)?'full ':'')+(tag==='div'?'recipient-field':'')+'"><span class="field-label">'+esc(c)+'</span>'+fieldControl(c,draft.cells[c]||'',columns.indexOf(c),record,true)+'</'+tag+'>';}).join('')+commentField(draft.comment_text||'',true,canonicalStatus(draft.cells[mappings.status]))+'</form>',
+    button('Cancel','close')+'<button form="newForm" class="btn primary">Register document</button>','document-new');
   $('newForm').elements['cell'+columns.indexOf(mappings.subject)].required=true;
   $('newSourceFile').onchange=async e=>{
     const file=e.target.files[0];if (!file) return;
@@ -912,9 +947,9 @@ function renderNewDocument() {
     e.preventDefault();e.submitter.disabled=true;
     try {
       captureNewDocument();
-      const result=await api('/api/new',{collection:collection?.id,cells:draft.cells,comment_text:draft.comment_text||'',assigned_user_id:draft.assigned_user_id,source_token:draft.source?.token,source_row:draft.sourceRow});
+      const result=await api('/api/new',{collection:collection?.id,cells:draft.cells,comment_text:draft.comment_text||'',assignments:(draft.assignments||[]).filter(g=>g.division),source_token:draft.source?.token,source_row:draft.sourceRow});
       state.dirty=false;state.newDraft=null;
-      await loadData();navigateWorkspace({page:'documents',collection:result.collection,department:'',inboxScope:'all',query:'',status:''});await openRecord(result.id);toast('Document registered.');
+      await loadData();navigateWorkspace({page:'documents',collection:result.collection,department:'',inboxScope:'all',query:'',status:''});await openRecord(result.id);toast('Document Registered.');
     } catch(error) {showError(error);e.submitter.disabled=false;}
   };
 }
@@ -929,6 +964,7 @@ function applySourceRow(index) {
   for (const [column,value] of Object.entries(next)) {
     if (!draft.cells[column] || draft.cells[column]===draft.auto[column]) draft.cells[column]=value;
   }
+  if(!(draft.assignments||[]).some(g=>g.division))draft.assignments=undefined;
   draft.auto=next;draft.sourceRow=index;
   draft.columns=[...new Set([...draft.baseColumns,...Object.keys(next).filter(c=>!standard.includes(c) && !isRowNumber(c))])];
 }
@@ -950,14 +986,14 @@ function deleteSelectedDocuments() {
   modal('Move selected documents to Deleted?', records.length + ' document(s) selected',
     '<ul class="confirmation-list">' + records.slice(0, 5).map(r=>'<li><strong>'+esc(refOf(r))+'</strong><span>'+esc(subjectOf(r))+'</span></li>').join('') +
     (records.length > 5 ? '<li>And '+(records.length-5)+' more selected documents</li>' : '') + '</ul>' +
-    '<p class="notice">All selected documents will leave the active register. Their files and history stay available in Deleted documents, where you can restore them.</p>',
+    '<p class="notice">All selected documents will leave the active register. Their files and history stay available in Deleted Documents, where you can restore them.</p>',
     button('Cancel', 'close') + button('Move '+records.length+' to Deleted', 'confirmbatchdelete', 'danger', 'trash'), 'compact');
   // Freeze the reviewable selection and versions while this confirmation is open.
   $('dialog').dataset.batch = JSON.stringify(records.map(r=>({id:r.id,version:r.version})));
 }
 function purgeDocument(id) {
   const r = state.deleted.find(item=>item.id===id);
-  if (!r) throw Error('Refresh Deleted documents and try again.');
+  if (!r) throw Error('Refresh Deleted Documents and try again.');
   modal('Delete document permanently?', refOf(r),
     '<p class="help"><strong>'+esc(subjectOf(r))+'</strong></p>' +
     '<p class="error">This removes the document, its own attachments and its activity history. It cannot be restored. Shared source workbooks remain while other documents use them. A minimal administrator deletion log is retained.</p>' +
@@ -980,9 +1016,9 @@ function captureDraft() {
   for (let index=0; index<state.record.columns.length; index++) {
     if (form.elements['cell'+index]) state.draft[state.record.columns[index]] = formCell(form,index);
   }
-  if (form.elements.assignedStaff) state.draftAssignedStaff=form.elements.assignedStaff.value||null;
+  if(form.querySelector('[data-assignment-editor]'))state.draftAssignments=readRecipients(form,true);
   if (form.elements.commentText) state.draftComment=form.elements.commentText.value;
-  state.dirty = state.draftComment!==(state.record.comment_text||'') || state.record.columns.some(column => state.draft[column] !== (state.record.cells[column] || '')) || String(state.draftAssignedStaff||'')!==String(state.record.assigned_user_id||'');
+  state.dirty = state.draftComment!==(state.record.comment_text||'') || state.record.columns.some(column => state.draft[column] !== (state.record.cells[column] || '')) || JSON.stringify(state.draftAssignments.filter(g=>g.division))!==JSON.stringify(recordAssignments(state.record));
 }
 document.addEventListener('input', e => {
   if (e.target.closest('#newForm')) {captureNewDocument();state.dirty=true;}
@@ -1013,7 +1049,7 @@ function printSlips(ids,mode = 'combined') {
   if (ids.length > 100) { toast('Print up to 100 routing slips in one batch.'); return; }
   window.open('/printing?ids='+encodeURIComponent(ids.join(','))+'&mode='+mode, '_blank', 'noopener');
 }
-function printSlip() { printSlips([state.record.id],'individual'); }
+function printSlip() { const count=(state.record.assignments||[]).reduce((sum,g)=>sum+(g.user_ids.length||1),0);printSlips([state.record.id],count>1?'combined':'individual'); }
 function printMatrix(rows = filteredRows()) {
   if (!rows.length) { toast('There are no documents to print.'); return; }
   // A normal form opens a print tab synchronously, without encoding full records
@@ -1072,13 +1108,13 @@ async function renderAccounts() {
   const currentCount = accounts.filter(account=>!account.archived_at).length;
   const codes=[...new Set([...state.departments.map(d=>d.code),...accounts.map(u=>u.department)])];
   if (accountDepartment && !codes.includes(accountDepartment)) accountDepartment='';
-  $('content').innerHTML = pageHeading('Account management', 'Manage individual staff accounts, department membership, and access.',
-    button('Add new department','adddepartment','','folder')+button('Add staff account', 'addaccount', 'primary', 'plus')) +
-    '<section class="card workspace-panel accounts-panel"><div class="card-head"><div><h2>Office accounts</h2><small>Archive staff accounts to remove access while preserving document history.</small></div></div>' +
+  $('content').innerHTML = pageHeading('Account Management', 'Manage individual personnel accounts, division membership, and access.',
+    button('Add new division','adddepartment','','folder')+button('Add personnel account', 'addaccount', 'primary', 'plus')) +
+    '<section class="card workspace-panel accounts-panel"><div class="card-head"><div><h2>Office accounts</h2><small>Archive personnel accounts to remove access while preserving document history.</small></div></div>' +
     '<div class="account-scopes" role="group" aria-label="Account list"><button type="button" data-account-scope="current" aria-pressed="'+!archived+'">Current accounts <span>'+currentCount+'</span></button>' +
     '<button type="button" data-account-scope="archived" aria-pressed="'+archived+'">Archived accounts <span>'+(accounts.length-currentCount)+'</span></button></div>' +
     '<div class="filters"><label class="search">'+icon('search')+'<input type="search" id="accountSearch" aria-label="Search accounts" placeholder="Search name or username…" value="'+esc(accountQuery)+'"></label>'+
-    '<select id="accountDepartmentFilter" aria-label="Filter accounts by department">'+opts([['','All departments'],...codes.map(code=>[code,code+' — '+departmentName(code)])],accountDepartment)+'</select></div>'+
+    '<select id="accountDepartmentFilter" aria-label="Filter accounts by division">'+opts([['','All divisions'],...codes.map(code=>[code,code+' — '+departmentName(code)])],accountDepartment)+'</select></div>'+
     '<div id="accountGroups"></div></section><p class="account-note">Archived accounts cannot sign in. Their past activity and assignments remain identifiable. Restored accounts stay disabled until an administrator enables them. Keep at least one active administrator.</p>';
   drawAccountGroups();
   $('accountSearch').oninput=e=>{accountQuery=e.target.value;drawAccountGroups();};
@@ -1099,8 +1135,8 @@ function drawAccountGroups() {
   const groups=codes.map(code=>({code,rows:visible.filter(u=>u.department===code&&(!query||[u.name,u.username,u.department].some(v=>String(v).toLowerCase().includes(query))))})).filter(g=>!query||g.rows.length);
   $('accountGroups').innerHTML=groups.map(({code,rows})=>'<details class="account-department" data-account-group="'+esc(code)+'" '+(query||accountDepartment||expandedAccountDepartments.has(code)?'open':'')+'><summary>'+icon('users')+
     '<span class="account-department-title"><strong>'+esc(code)+' accounts</strong><small>'+esc(departmentName(code))+'</small></span><span class="account-group-count">'+rows.length+' '+(rows.length===1?'account':'accounts')+'</span><span class="nav-chevron">'+icon('chevron')+'</span></summary>'+
-    (rows.length?'<div class="table-wrap"><table class="accounts-table"><caption class="visually-hidden">'+esc(code)+' '+(archived?'archived':'current')+' accounts</caption><thead><tr><th>Username</th><th>Name / department</th><th>Access / status</th><th>Actions</th></tr></thead><tbody>'+accountRows(rows,archived)+'</tbody></table></div>':'<div class="account-group-empty">No '+(archived?'archived':'current')+' accounts in this department.</div>')+
-    (!archived?'<div class="account-group-footer"><button type="button" class="btn link" data-add-account-department="'+esc(code)+'">'+icon('plus')+'Add '+esc(code)+' staff account</button></div>':'')+'</details>').join('') || '<div class="empty"><h2>No matching accounts</h2><p>Try another name, username or department.</p></div>';
+    (rows.length?'<div class="table-wrap"><table class="accounts-table"><caption class="visually-hidden">'+esc(code)+' '+(archived?'archived':'current')+' accounts</caption><thead><tr><th>Username</th><th>Name / division</th><th>Access / status</th><th>Actions</th></tr></thead><tbody>'+accountRows(rows,archived)+'</tbody></table></div>':'<div class="account-group-empty">No '+(archived?'archived':'current')+' accounts in this division.</div>')+
+    (!archived?'<div class="account-group-footer"><button type="button" class="btn link" data-add-account-department="'+esc(code)+'">'+icon('plus')+'Add '+esc(code)+' staff account</button></div>':'')+'</details>').join('') || '<div class="empty"><h2>No matching accounts</h2><p>Try another name, username or division.</p></div>';
 }
 document.addEventListener('toggle',e=>{
   const code=e.target.dataset?.accountGroup;
@@ -1109,7 +1145,7 @@ document.addEventListener('toggle',e=>{
 },true);
 function archiveAccount(id) {
   const account = accounts.find(u=>u.id===Number(id));
-  modal('Archive staff account?', account.username,
+  modal('Archive personnel account?', account.username,
     '<p class="help"><strong>'+esc(account.name)+'</strong> · '+esc(account.department)+'</p>' +
     '<p class="notice">This account will lose access and its active sessions will end. Its document activity and assignments will remain identifiable. You can restore the account from Archived accounts later.</p>' +
     '<form id="archiveAccountForm"></form>',button('Cancel','close')+'<button form="archiveAccountForm" class="btn danger">Archive account</button>','compact');
@@ -1127,13 +1163,13 @@ async function restoreAccount(id) {
 }
 async function addAccount(department = accountDepartment || state.user.department) {
   state.departments=await api('/api/departments');
-  modal('Add staff account', 'Create a personal login and assign its department and access.',
+  modal('Add personnel account', 'Create a personal login and assign its division and access.',
     '<form id="accountForm" class="grid"><label>Username<input name="username" required placeholder="e.g. maria.santos"></label>' +
-    '<label>Staff full name<input name="name" required placeholder="Full name"></label>' +
-    '<label>Department<select name="department" required>'+opts(state.departments.map(d=>[d.code,d.code+' — '+d.name]),department)+'</select></label>' +
-    '<label>Access<select name="role">' + opts([['staff','Department staff'], ['records','Records officer'], ['viewer','Department reviewer (read only)'], ['admin','Administrator']]) + '</select></label>' +
+    '<label>Full name<input name="name" required placeholder="Full name"></label>' +
+    '<label>Division<select name="department" required>'+opts(state.departments.map(d=>[d.code,d.code+' — '+d.name]),department)+'</select></label>' +
+    '<label>Access<select name="role">' + opts([['staff','Division personnel'], ['records','Records officer'], ['viewer','Division reviewer (read only)'], ['admin','Administrator']]) + '</select></label>' +
     passwordInput('password', 'Initial password', 'new-password') + '<p class="account-field-help">Use at least 8 characters. A generated recovery code will appear after account creation.</p></form>',
-    button('Cancel', 'close') + '<button form="accountForm" class="btn primary">Create staff account</button>','account');
+    button('Cancel', 'close') + '<button form="accountForm" class="btn primary">Create personnel account</button>','account');
   $('accountForm').onsubmit = async e => {
     e.preventDefault();
     try {
@@ -1144,20 +1180,20 @@ async function addAccount(department = accountDepartment || state.user.departmen
   };
 }
 function addDepartment() {
-  modal('Add new department','The new department becomes available in staff accounts and document assignments.',
-    '<form id="departmentForm" class="stack"><label>Department code<input name="code" required minlength="2" maxlength="20" pattern="[A-Za-z][A-Za-z0-9_-]{1,19}" placeholder="e.g. ICT"></label><label>Department name<input name="name" required minlength="2" maxlength="120" placeholder="Official department name"></label></form>',
-    button('Cancel','close')+'<button form="departmentForm" class="btn primary">Add department</button>','compact');
+  modal('Add new division','The new division becomes available in personnel accounts and document assignments.',
+    '<form id="departmentForm" class="stack"><label>Division code<input name="code" required minlength="2" maxlength="20" pattern="[A-Za-z][A-Za-z0-9_-]{1,19}" placeholder="e.g. ICT"></label><label>Division name<input name="name" required minlength="2" maxlength="120" placeholder="Official division name"></label></form>',
+    button('Cancel','close')+'<button form="departmentForm" class="btn primary">Add division</button>','compact');
   $('departmentForm').onsubmit=async e=>{
     e.preventDefault();e.submitter.disabled=true;
     try {
       const result=await api('/api/departments',Object.fromEntries(new FormData(e.target)));
-      accountDepartment=result.code;await loadData();await renderAccounts();$('dialog').close();toast('Department added. It is now available for staff and document assignments.');
+      accountDepartment=result.code;await loadData();await renderAccounts();$('dialog').close();toast('Division added. It is now available for staff and document assignments.');
     } catch(error) {showError(error);e.submitter.disabled=false;}
   };
 }
 function purgeAccount(id) {
   const u=accounts.find(u=>u.id===Number(id));
-  modal('Permanently delete staff account?',u.username,
+  modal('Permanently delete personnel account?',u.username,
     '<p class="error">This permanently removes the archived login and profile. It cannot be restored. Document history is retained. Personal documents stay restricted until an authorized officer reassigns them.</p><form id="purgeAccountForm" class="stack"><label>Type '+esc(u.username)+' to confirm<input name="confirmation" required autocomplete="off" spellcheck="false"></label></form>',
     button('Cancel','close')+'<button form="purgeAccountForm" class="btn danger">Delete permanently</button>','compact');
   $('purgeAccountForm').onsubmit=async e=>{
@@ -1170,16 +1206,16 @@ function purgeAccount(id) {
 }
 function editAccount(id) {
   const account = accounts.find(u => u.id === Number(id));
-  modal('Edit staff account', account.username,
+  modal('Edit personnel account', account.username,
     '<form id="editAccountForm" class="grid"><label>Username<input name="username" required value="' + esc(account.username) +
     '"></label><label>Full name<input name="name" required value="' + esc(account.name) +
-    '"></label><label>Department<select name="department" required>'+opts(state.departments.map(d=>[d.code,d.code+' — '+d.name]),account.department)+
+    '"></label><label>Division<select name="department" required>'+opts(state.departments.map(d=>[d.code,d.code+' — '+d.name]),account.department)+
     '</select></label><label>Access<select name="role">' +
     opts([['admin','ORD administration'], ['records','Records administration'], ['staff','Assigned documents'], ['viewer','Read only']], account.role) +
     '</select></label><label>Account status<select name="active">' +
     opts([['1','Active'], ['0','Disabled']], account.active ? '1' : '0') +
     '</select></label><label>Account type<select name="account_type">' +
-    opts([['individual','Individual staff'], ['department','Shared department (legacy)']], account.account_type) +
+    opts([['individual','Individual staff'], ['department','Shared division (legacy)']], account.account_type) +
     '</select></label></form>', button('Cancel', 'close') + '<button form="editAccountForm" class="btn primary">Save account</button>','medium');
   $('editAccountForm').onsubmit = async e => {
     e.preventDefault();
@@ -1215,15 +1251,15 @@ function changePassword() {
   };
 }
 function guide() {
-  modal('Quick guide', 'The daily document workflow',
+  modal('User Guide', 'The daily document workflow',
     '<div class="help"><ol><li><strong>ORD logs in and imports a file.</strong> Choose the existing Excel matrix or incoming document. Check the preview and confirm the import.</li>' +
     '<li><strong>Start from an email or file.</strong> New document &gt; Import email or file fills available details from a saved EML/MSG, PDF, Word document, Excel/CSV or another source. Review the subject and routing before registering. Emails retain their message and attachments; Excel/CSV lets you choose one source row.</li>' +
-    '<li><strong>Review and route.</strong> In Document register, choose View to read a record or Edit to update it. Check its subject and reference number, choose a department, optionally select one of its staff, choose the requested action, then save. Expand Departments to view each department’s documents.</li>' +
-    '<li><strong>The department acts.</strong> Staff see My assignments and the shared Department inbox separately. Personal assignments are visible only to the assigned account, administrators, ORD and records officers. Use Acknowledge document to remove New. One member acknowledges for the shared department inbox; personal assignments require the assigned account. Opening a document does not acknowledge it. Record Action Taken and attach MOVs as needed.</li>' +
-    '<li><strong>Dashboard and accounts.</strong> Department summary opens each department’s documents. Choose a year or Date on the dashboard or register to filter counts and documents. Date uses Hard Copy Routed, or the registration date when blank. Use the three-dot menus for document, worksheet, account and list actions. The six cards filter saved statuses. For Comment reveals a comments/recommendations field; saved comments and their authors remain in history. Signatures remain on paper; the officer updates the status after signing. Account management groups current and archived accounts by department, with search and department filtering.</li><li><strong>Change password.</strong> In Settings, enter your current password, generated recovery code, new password and confirmation. Save the replacement code displayed after success. If you lost your code, request a replacement from the administrator. Other sessions for your account will end.</li>' +
-    '<li><strong>Update and print.</strong> Save the status. Print slip automatically opens the browser print dialog using the supplied Word template. Use Select documents and click rows to print different documents on a shared NCSC routing sheet. For two or more selected documents, review/edit the print-only subject, date, time and routing text, then choose Print shared slip. Saved records and references stay unchanged. The host needs Microsoft Word or LibreOffice.</li>' +
-    '<li><strong>Delete and restore.</strong> Records officers can move individual or selected documents to Deleted documents. Restore returns them with their files and history. Use Select documents and Select all shown in Deleted documents to restore a batch. Only administrators can delete permanently; a confirmation is required. Imported files also supports Select files and Select all; deleting a source moves its active rows to Deleted documents.</li>' +
-    '<li><strong>Retire staff access.</strong> Administrators can Archive an account in Account management. Restore from Archived accounts, then Edit to enable it. Administrators can permanently delete archived individual logins after confirmation; history and private assignments remain protected.</li>' +
+    '<li><strong>Review and route.</strong> In Document Register, choose View to read a record or Edit to update it. Check its subject and reference number, add each division, select one or more personnel or leave personnel blank for its shared inbox, choose the requested action, then save. Expand Divisions to view each division’s documents.</li>' +
+    '<li><strong>The division acts.</strong> Staff see My Assignments and the shared Division Inbox separately. Personal assignments are visible only to the selected personnel, administrators, ORD and records officers. Use Acknowledge document to remove New. One member acknowledges for the shared division inbox; personal assignments require the assigned account. Opening a document does not acknowledge it. Record Action Taken and attach MOVs as needed.</li>' +
+    '<li><strong>Dashboard and accounts.</strong> Division Summary opens each division’s documents. Choose a year or Date on the dashboard or register to filter counts and documents. Date uses Hard Copy Routed, or the registration date when blank. Use the three-dot menus for document, worksheet, account and list actions. The six cards filter saved statuses. For Comment reveals a comments/recommendations field; saved comments and their authors remain in history. Signatures remain on paper; the officer updates the status after signing. Account Management groups current and archived accounts by division, with search and division filtering.</li><li><strong>Change password.</strong> In Settings, enter your current password, generated recovery code, new password and confirmation. Save the replacement code displayed after success. If you lost your code, request a replacement from the administrator. Other sessions for your account will end.</li>' +
+    '<li><strong>Update and print.</strong> Save the status. Print slip automatically opens the browser print dialog using the supplied Word template. Use Select documents and click rows to print different documents on a shared NCSC routing sheet. For multiple documents or multiple recipients of one subject, review/edit the print-only subject and each routing row’s date/time, then choose Print shared slip. Saved records and references stay unchanged. The host needs Microsoft Word or LibreOffice.</li>' +
+    '<li><strong>Delete and restore.</strong> Records officers can move individual or selected documents to Deleted Documents. Restore returns them with their files and history. Use Select documents and Select all shown in Deleted Documents to restore a batch. Only administrators can delete permanently; a confirmation is required. Imported Files also supports Select files and Select all; deleting a source moves its active rows to Deleted Documents.</li>' +
+    '<li><strong>Retire staff access.</strong> Administrators can Archive an account in Account Management. Restore from Archived accounts, then Edit to enable it. Administrators can permanently delete archived individual logins after confirmation; history and private assignments remain protected.</li>' +
     '<li><strong>Print a readable matrix.</strong> Print matrix opens the print dialog in A4 landscape. Routing and follow-up fields use separate sections with the same reference numbers. Extra imported columns continue in further sections. Table entries consistently use Arial 10 pt.</li></ol>' +
     '<p class="notice">Readable PDFs can produce tables or page text. Scanned pages require manual encoding. Review the preview for every new file layout.</p>' +
     '<p style="margin-top:15px">Tracking columns stay in the same order for every worksheet. Additional imported fields follow them. New reference numbers are automatic. Drag files into the import, source or attachment area. Files &amp; MOVs accepts multiple supporting files and lets you choose MOV 1 or MOV 2. Printed remarks come from Action Taken.</p></div>',
@@ -1344,7 +1380,7 @@ document.addEventListener('click', async e => {
         target.disabled=true;
         try {
           const result=await api('/api/archive-collections',{items:JSON.parse($('dialog').dataset.batch)});
-          state.importSelected.clear();state.importSelecting=false;$('dialog').close();await loadData();render();toast(result.count+' document(s) moved to Deleted documents.');
+          state.importSelected.clear();state.importSelecting=false;$('dialog').close();await loadData();render();toast(result.count+' document(s) moved to Deleted Documents.');
         } catch(error) {target.disabled=false;throw error;}
         break;
       }
@@ -1375,10 +1411,12 @@ document.addEventListener('click', async e => {
       case 'sourcefile': $('newSourceFile').click(); break;
       case 'removesource':
         captureNewDocument();state.newDraft.source=null;state.newDraft.auto={};state.newDraft.columns=[...state.newDraft.baseColumns];state.dirty=true;renderNewDocument();toast('Source removed. Review the remaining details.');break;
+      case 'addrecipient': changeRecipients();break;
+      case 'removerecipient': changeRecipients(Number(target.dataset.index));break;
       case 'editrecord': state.editing = true; renderRecord(); break;
       case 'canceledit':
         if (!state.dirty || window.confirm('Discard unsaved changes to this document?')) {
-          state.editing = false; state.draft = {...state.record.cells};state.draftComment=state.record.comment_text||'';state.draftAssignedStaff=state.record.assigned_user_id; state.dirty = false; renderRecord();
+          state.editing = false; state.draft = {...state.record.cells};state.draftComment=state.record.comment_text||'';state.draftAssignments=recordAssignments(state.record); state.dirty = false; renderRecord();
         }
         break;
       case 'acknowledge': {
@@ -1395,7 +1433,7 @@ document.addEventListener('click', async e => {
         try {
           const result=await api('/api/archive-batch',{items:JSON.parse($('dialog').dataset.batch)});
           state.selected.clear();state.selecting=false;$('dialog').close();await loadData();render();
-          toast(result.count+' document(s) moved to Deleted documents.');
+          toast(result.count+' document(s) moved to Deleted Documents.');
         } catch(err) {target.disabled=false;throw err;}
         break;
       }

@@ -1,7 +1,7 @@
 # NCSC RO1 Windows installer
 
 The shared workspace works without internet hosting. It uses the office LAN
-or Wi-Fi. The chosen host PC stores the database and attachments; department
+or Wi-Fi. The chosen host PC stores the database and attachments; division
 PCs connect to it. A sleeping, switched-off or disconnected host is unavailable.
 
 ## Install
@@ -28,7 +28,7 @@ Do a host/client and printer trial before office rollout.
    **Save & open workspace**.
 5. Create the first administrator in the local workspace window. Remote PCs
    cannot claim the initial administrator account.
-6. Create the individual staff accounts and assign departments / access.
+6. Create the individual personnel accounts and assign divisions / access.
 7. Copy the staff connection address shown in the host control window.
 8. Allow the app through Windows Firewall on the office **Private network**.
    Agency IT may need to allow the chosen TCP port within the office LAN.
@@ -40,7 +40,7 @@ shutdown, a forced sleep command, a closed-lid sleep policy or disconnection.
 The optional Windows-startup shortcut starts when that Windows user signs in;
 it does not run the host before Windows sign-in or as a Windows service.
 
-## Connect department PCs
+## Connect division PCs
 
 1. Run the installer and open the NCSC RO1 shortcut.
 2. Choose **Connect to office host** and paste its address, such as
@@ -51,7 +51,7 @@ it does not run the host before Windows sign-in or as a Windows service.
 
 If the host address changes, open **Connection settings** in the Start menu.
 Using a stable host address reserved by agency IT avoids re-entering an address
-on each department PC. Hosting settings must be changed while the host is stopped.
+on each division PC. Hosting settings must be changed while the host is stopped.
 
 ## Data, backup and updates
 

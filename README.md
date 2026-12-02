@@ -12,31 +12,40 @@ choices and calendar pickers. All styles and controls are bundled locally.
 The separate login design and official print templates are preserved.
 Desktop workspaces keep headings, summaries and filters visible while the lower
 record/source/account list scrolls. Back restores the previous workspace view,
-including its department and filters. Import remains available in the top toolbar.
+including its division and filters. Import remains available in the top toolbar.
 Three-dot menus group document, worksheet, account and toolbar actions. The Date
 picker filters by Hard Copy Routed (registration date when blank), combines with
 Year, and applies to document counts and filtered print/export results.
 Context menus include consistent icons and separate destructive actions. The
 sidebar account area uses a glass panel clear of the decorative band; logging
-out requires confirmation. Department cards retain their gradients with soft
+out requires confirmation. Division cards retain their gradients with soft
 shadows, a slim side accent and circular icon highlights.
 Workspace dialogs use sizes appropriate to confirmations, forms, document
 details and wide import previews. Short values no longer occupy tall empty
 boxes; text areas grow with content and keep long text scrollable. Secondary
-document actions are in the three-dot menu, including Download; Save changes
+document actions are in a three-line menu, including Download; Save changes
 and Cancel edit remain directly available.
 
+- Multiple divisions and personnel per document: add one recipient row per division,
+  select several personnel, or leave personnel blank for that division's shared inbox.
+  Private recipients remain visible only to the selected people and authorized
+  overseeing accounts, even when another division on the document has a shared inbox.
+- A single subject with multiple recipients can use independent routing rows on
+  the original slip. Review each row's date/time before printing; these edits do
+  not overwrite saved records. Existing single-recipient documents remain supported.
+- Document menus sit at the lower right in View and upper right in Edit. Save
+  changes and Cancel edit stay outside the menu; the header X closes the dialog.
 - Individual staff logins, personal/shared document access and grouped accounts.
-- Persistent department registration and permanent archived-login removal that
+- Persistent division registration and permanent archived-login removal that
   preserves audit history and keeps private assignments restricted.
-- Separate staff inbox reports, department-level shared acknowledgements and private-assignment acknowledgements.
+- Separate staff inbox reports, division-level shared acknowledgements and private-assignment acknowledgements.
 - Year filters on dashboard/register/deleted documents, with retained review comments and attributed history.
 - Drag-and-drop source import and multiple supporting-file uploads.
 - Centered 10 pt routing entries, Action Taken remarks, and bounded preview/print caches.
-- Department dashboard summaries and six status counters with matching filters.
+- Division dashboard summaries and six status counters with matching filters.
 - Sequential yearly references in the format `RO1-MEMO-YYYY-00001`.
-- Departments sidebar folders with document counts; optional staff assignment
-  filtered by the selected department and validated by the host.
+- Divisions sidebar folders with document counts; optional staff assignment
+  filtered by the selected division and validated by the host.
 - Adaptive Excel / CSV and document imports, including saved email intake.
 - Document viewing, editing, routing, requested actions, status and MOV files.
 - Excel / Word / PDF reports, readable print matrices and original-template slips,
@@ -50,7 +59,7 @@ and Cancel edit remain directly available.
 
 The current interface opens in a browser served by Python on the host computer.
 It works without internet for local records and files. Internet links require
-their own service access. Several departments sharing one workspace need a
+their own service access. Several divisions sharing one workspace need a
 reachable office LAN and an awake host; installing separate database copies
 does not automatically synchronize them.
 

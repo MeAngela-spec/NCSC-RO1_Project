@@ -6,7 +6,7 @@
   const params=new URLSearchParams(location.search);
   const ids=(params.get('ids')||'').split(',').filter(Boolean);
   const mode=params.get('mode')||'combined';
-  const shared=mode==='combined'&&ids.length>1;
+  let shared=mode==='combined'&&ids.length>1;
   const edit=document.createElement('button');edit.className='btn';edit.textContent='Edit slip details';edit.hidden=true;control.after(edit);
   let ready=false, csrf='', draft=null;
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -21,12 +21,12 @@
   function editor() {
     ready=false;control.hidden=true;edit.hidden=true;
     document.querySelector('.printing-header strong').textContent='Edit shared routing slip';
-    count.textContent=ids.length+' selected documents · Print-only changes';
+    count.textContent=ids.length+' document'+(ids.length===1?'':'s')+' · '+draft.rows.length+' routing rows · Print-only changes';
     workspace.innerHTML='<section class="shared-slip-editor"><div class="shared-slip-heading"><h1>Review shared slip details</h1><p>Changes below apply only to this printout. Saved records, reference numbers and the official NCSC template stay intact.</p></div><form id="sharedSlipForm" class="stack"><label>Slip title / subject<input name="sharedSubject" required maxlength="200" value="'+esc(draft.subject)+'"></label>'+draft.rows.map((row,index)=>
-      '<fieldset class="slip-row-fields"><legend>Document '+(index+1)+' · '+esc(row.reference)+'</legend><div class="grid">'+fields.map(([key,label,limit])=>'<label '+(['subject','note'].includes(key)?'class="full"':'')+'>'+label+(['subject','note'].includes(key)?'<textarea name="row'+index+'_'+key+'" maxlength="'+limit+'" '+(key==='subject'?'required':'')+'>'+esc(row[key])+'</textarea>':'<input name="row'+index+'_'+key+'" maxlength="'+limit+'" value="'+esc(row[key])+'" '+(key==='date'?'placeholder="YYYY-MM-DD or original date"':key==='time'?'placeholder="e.g. 09:00 AM"':'')+'>')+'</label>').join('')+'</div></fieldset>').join('')+'<div id="slipError" class="error" role="alert" hidden></div><div class="shared-slip-actions"><span>References are included automatically in each printed row.</span><button class="btn primary" type="submit">Print shared slip</button></div></form></section>';
+      '<fieldset class="slip-row-fields"><legend>Routing row '+(index+1)+' · '+esc(row.reference)+'</legend><div class="grid">'+fields.map(([key,label,limit])=>'<label '+(['subject','note'].includes(key)?'class="full"':'')+'>'+label+(['subject','note'].includes(key)?'<textarea name="row'+index+'_'+key+'" maxlength="'+limit+'" '+(key==='subject'?'required':'')+'>'+esc(row[key])+'</textarea>':'<input name="row'+index+'_'+key+'" maxlength="'+limit+'" value="'+esc(row[key])+'" '+(key==='date'?'placeholder="YYYY-MM-DD or original date"':key==='time'?'placeholder="e.g. 09:00 AM"':'')+'>')+'</label>').join('')+'</div></fieldset>').join('')+'<div id="slipError" class="error" role="alert" hidden></div><div class="shared-slip-actions"><span>References are included automatically in each printed row.</span><button class="btn primary" type="submit">Print shared slip</button></div></form></section>';
     document.getElementById('sharedSlipForm').onsubmit=async e=>{
       e.preventDefault();const submit=e.submitter;submit.disabled=true;submit.textContent='Preparing printout…';document.getElementById('slipError').hidden=true;
-      draft={subject:e.target.elements.sharedSubject.value,rows:draft.rows.map((row,index)=>({id:row.id,version:row.version,reference:row.reference,...Object.fromEntries(fields.map(([key])=>[key,e.target.elements['row'+index+'_'+key].value]))}))};
+      draft={subject:e.target.elements.sharedSubject.value,rows:draft.rows.map((row,index)=>({id:row.id,version:row.version,...(row.row_key?{row_key:row.row_key}:{}),reference:row.reference,...Object.fromEntries(fields.map(([key])=>[key,e.target.elements['row'+index+'_'+key].value]))}))};
       try {await prepare();}catch(error){const el=document.getElementById('slipError');if(el){el.hidden=false;el.textContent=error.message;submit.disabled=false;submit.textContent='Print shared slip';}else failure(error);}
     };
   }
@@ -60,6 +60,7 @@
   try {
     if(!ids.length||ids.length>100)throw Error('Select between 1 and 100 documents to print.');
     const me=await(await fetch('/api/me')).json();if(!me.user)throw Error('Your session has expired. Return to the register and log in again.');csrf=me.csrf;
+    if(mode==='combined'&&ids.length===1){const record=await(await fetch('/api/record/'+encodeURIComponent(ids[0]))).json();if(record.error)throw Error(record.error);shared=(record.assignments||[]).reduce((n,g)=>n+(g.user_ids.length||1),0)>1;}
     if(shared){draft=await request('/api/slip-draft',{ids});editor();}else await prepare();
   }catch(error){failure(error);}
 })();

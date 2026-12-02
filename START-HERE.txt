@@ -9,31 +9,31 @@ FIRST RUN ON WINDOWS
 5. Enter your full name, personal username and a password of at least
    8 characters. This creates the first administrator account under ORD.
 6. Download your account recovery code and keep it secure.
-7. Open Settings > Account management and create individual accounts for staff.
-   Set each person's full name, username, department code and access.
+7. Open Settings > Account Management and create individual accounts for staff.
+   Set each person's full name, username, division code and access.
 8. Give the initial password and recovery code directly to the account owner.
 9. Try samples/demo-matrix.xlsx or samples/adaptive-layout.xlsx.
 10. Keep the command window open while the system is being used.
 
 ACCOUNT MANAGEMENT
-Each employee signs in using an individual account. Department is the group
+Each employee signs in using an individual account. Division is the group
 used for the work queue and document access. It does not need a second login.
 
 Administrator manages records, imports, settings and user accounts.
-Records officer can manage records, import and route across departments.
-Department staff sees their specific assignments and shared department records
+Records officer can manage records, import and route across divisions.
+Division personnel sees their specific assignments and shared division records
 with no specific assignee. Other staff cannot access personal assignments.
 Administrator, records officer and ORD accounts can oversee all documents.
-Department reviewers have read-only access to their shared department records.
+Division reviewers have read-only access to their shared division records.
 
-Account management creates/edits staff accounts, assigns departments and
+Account Management creates/edits personnel accounts, assigns divisions and
 access, archives/restores accounts, disables/reactivates accounts and issues
 recovery codes. Disabling
 immediately blocks login and current sessions. The current user cannot
 disable their own account. One active administrator is required.
 
-Activity entries include staff name, username, department and timestamp.
-Archive staff accounts when they leave; Disable is for temporary suspension.
+Activity entries include staff name, username, division and timestamp.
+Archive personnel accounts when they leave; Disable is for temporary suspension.
 History remains stored under the original editor identity.
 Forgot password uses the individual username and saved recovery code.
 A successful reset issues a replacement code. If the owner loses the code,
@@ -46,9 +46,9 @@ UPGRADING EXISTING DATA AND ACCOUNTS
 4. Run START_WINDOWS.bat. Existing accounts, passwords, files and records
    are retained and the database is upgraded automatically.
 5. Log in with your existing account. Keep the old data backup.
-6. For earlier shared department accounts, create individual staff accounts
+6. For earlier shared division accounts, create individual personnel accounts
    first, then disable old shared accounts once staff have migrated.
-   Existing shared accounts are labelled Shared department (legacy).
+   Existing shared accounts are labelled Shared division (legacy).
 
 DAILY DOCUMENT FLOW
 1. Import a file and review its detected worksheets, columns and rows.
@@ -59,7 +59,7 @@ DAILY DOCUMENT FLOW
    are added after registration.
 4. View a document, choose Edit, set Assigned to and Requested Actions,
    and save. An assigned document becomes Routed automatically.
-5. A staff member signs in and sees Assigned documents for their department.
+5. A staff member signs in and sees Assigned documents for their division.
 6. Acknowledge document, enter Action Taken, update status and add MOVs.
 7. Save the record. Use Print slip when a paper routing form is needed.
 8. Use Refresh to load colleagues' latest changes.
@@ -68,10 +68,10 @@ DAILY DOCUMENT FLOW
 
 WORKSPACE NAVIGATION
 Dashboard is the landing page, with summary counts and recent documents.
-Document register holds the tracking matrix. Imported files lists worksheets.
-Settings expands in the blue sidebar to show Account management (admin),
-Change password, Quick guide, and Deleted documents (records/admin).
-Your account name and department appear above Log out at the sidebar bottom.
+Document Register holds the tracking matrix. Imported Files lists worksheets.
+Settings expands in the blue sidebar to show Account Management (admin),
+Change password, User Guide, and Deleted Documents (records/admin).
+Your account name and division appear above Log out at the sidebar bottom.
 The Action column follows all data columns and stays visible at the right.
 View is blue; Edit is green. No. remains first. Selection mode replaces
 these actions temporarily with a row-selection indicator.
@@ -84,7 +84,7 @@ NEW DOCUMENT FROM EMAIL OR FILE
    document title, or the filename. Review it and finish the routing fields.
    Manual edits are kept when replacing a source or changing its source row.
 4. Email sender, recipient, sent date, message and extracted attachments
-   are shown for review. No department is guessed from email text.
+   are shown for review. No division is guessed from email text.
 5. For Excel/CSV, choose the one source row to register. Extra columns are
    included after the core tracking fields. A new reference is generated;
    the original reference remains in Source details. For a full matrix,
@@ -100,7 +100,7 @@ Email intake reads local saved files. It does not sign into Gmail/Outlook,
 receive live inbox updates or send emails. No internet is needed to read
 saved emails and their attached files. External URLs still need internet.
 Incoming email attachments are source files. Add an actual proof of action
-under MOV 1 or MOV 2 after the department has performed the work.
+under MOV 1 or MOV 2 after the division has performed the work.
 
 Readable PDFs are inspected for text from up to 10 pages; the full original
 is retained. Scans/images use their filename and need manual encoding.
@@ -121,7 +121,7 @@ Cancel editing returns to View and asks before discarding unsaved edits.
 Details & routing shows tracking fields followed by extra imported fields.
 Files & MOVs provides supporting uploads, previews and original downloads.
 Activity history identifies the signed-in editor automatically. No
-Responsible staff entry is needed. Assignment uses department codes such
+Responsible staff entry is needed. Assignment uses division codes such
 as AFS, OPS, ORD or AFS / OPS.
 
 REFERENCE NUMBERS AND ACTIONS
@@ -170,7 +170,7 @@ the original file or first subject during upgrade.
 The preview detects likely header rows. Change Header row for this worksheet
 and choose Re-read header rows if necessary. XLSX overrides apply to each
 worksheet independently. Check routing and print fields for unfamiliar
-headings. Imported files provides Worksheet settings for adding columns
+headings. Imported Files provides Worksheet settings for adding columns
 and adjusting mapping. New records can use a selected worksheet's columns.
 
 XLSX imports cached formula results and visible hyperlink targets. The
@@ -320,14 +320,14 @@ Use Print selected rows for multiple documents on the original NCSC routing
 sheet. Export selected provides selected Excel, PDF and Word reports.
 
 DELETE AND RESTORE
-Administrators and records officers can move documents to Deleted documents.
+Administrators and records officers can move documents to Deleted Documents.
 For several records, choose Select documents, click the desired rows, then
 Delete selected. Review the subjects and confirm. All versions are checked
 before any selected document is moved; if a row changed, refresh and retry.
 Selections stay across filters, so check the complete count before confirming.
 Normal deletion preserves attachments and history. Restore returns the record.
 
-Deleted documents has Restore and, for administrators, Delete. Delete opens a
+Deleted Documents has Restore and, for administrators, Delete. Delete opens a
 permanent deletion dialog. Type the exact reference number and confirm Delete
 permanently. This removes that record, its owned attachments and activity
 history. Shared source workbooks remain while another record uses them.
@@ -338,7 +338,7 @@ Permanent deletion cannot be undone from the app. Back up before using it.
 If Windows temporarily locks a file, cleanup is retried at the next host start.
 
 ARCHIVE STAFF ACCOUNTS
-Settings > Account management has Current accounts and Archived accounts.
+Settings > Account Management has Current accounts and Archived accounts.
 Archive is the office term used to remove a staff member's access. The account
 is removed from the current list, active sessions end and its recovery code
 is cleared. Document activity and assignment identity are retained.
@@ -411,14 +411,14 @@ Official website https://www.ncsc.gov.ph/
 The supplied NCSC seal and original routing-slip template are included.
 
 DEPARTMENTS, ASSIGNMENT AND BATCH ACTIONS (VERSION 0.1.4)
-Expand Departments in the sidebar and choose ORD, AFS, OPS or an office code
+Expand Divisions in the sidebar and choose ORD, AFS, OPS or an office code
 used by a registered staff account. The folder lists documents assigned to that
-department. Multi-department imported rows appear in each matching folder.
-The Document register remains available for all accessible and unassigned rows.
-Staff accounts continue to see only their own department's documents.
+division. Multi-department imported rows appear in each matching folder.
+The Document Register remains available for all accessible and unassigned rows.
+Personnel accounts continue to see only their own division's documents.
 
-New document and Edit document offer Department first, then Specific staff
-(optional). Only active individual staff in that department can be newly
+New document and Edit document offer Division first, then Specific staff
+(optional). Only active individual staff in that division can be newly
 assigned. View document, the register and activity history identify the staff
 assignment. The host validates membership and personal/shared access on every request.
 
@@ -428,12 +428,12 @@ Custom status text is retained; use Other statuses in the register filter.
 Legacy Routed / For Routing values display as For routing without rewriting
 original imported cells until a document is saved. Routing history is retained.
 
-Imported files: Select files, click source cards, then Select all or Clear
+Imported Files: Select files, click source cards, then Select all or Clear
 selection. Delete selected moves all active rows in those worksheets to Deleted
 documents together. It preserves source files, MOVs and history. A worksheet
-with no active rows disappears from Imported files and returns on restoration.
+with no active rows disappears from Imported Files and returns on restoration.
 
-Deleted documents: Select documents, click rows or Select all shown (current
+Deleted Documents: Select documents, click rows or Select all shown (current
 filters), then Restore selected. Administrators also have Delete permanently;
 type DELETE followed by the selected count, for example DELETE 3. Individual
 Restore/Delete buttons remain available outside selection mode. A batch checks
@@ -446,10 +446,10 @@ widths; document details, import previews and file viewers keep room for their
 content. Everything above works on the existing offline office host.
 
 DASHBOARD, MEMO REFERENCES AND PASSWORD VERIFICATION (VERSION 0.1.5)
-The dashboard shows department document totals instead of recent documents.
-Open a department card to see its accessible active documents. Unassigned
+The dashboard shows division document totals instead of recent documents.
+Open a division card to see its accessible active documents. Unassigned
 documents have their own card when present. Multi-department documents count
-in each matching department. Deleted documents are excluded.
+in each matching division. Deleted Documents are excluded.
 
 The six summary cards are All documents, For routing, Pending, Completed,
 For Comment and For Signature. Pending counts only the saved Pending status;
@@ -463,38 +463,38 @@ receive the same generated reference. Existing references are not renumbered.
 The new MEMO sequence is separate from the legacy numbering counter. It starts
 at 00001 for a new year and stops with a clear error if all 99,999 slots are used.
 
-Account management separates accounts into expandable department groups. Use
-search and the department filter with either Current accounts or Archived
-accounts. Add staff from a department group to prefill its department code.
+Account Management separates accounts into expandable division groups. Use
+search and the division filter with either Current accounts or Archived
+accounts. Add staff from a division group to prefill its division code.
 Edit, recovery code, Archive and Restore actions keep their existing permissions.
 
 Change password requires your current password, generated recovery code, new
 password and confirmation. Use the recovery code saved at account creation,
 a previous successful password change/reset, or replacement issued by the
-administrator in Account management. The system cannot display an old saved
+administrator in Account Management. The system cannot display an old saved
 code because only its hash is stored. A successful change displays a fresh
 recovery code; save it before closing. The previous code expires and other
 sessions for the account end. The verified current session remains signed in.
 Forgot password on the login page still uses the saved recovery code offline.
 
 PRIVATE ASSIGNMENTS AND SHARED-SLIP EDITOR (VERSION 0.1.6)
-Staff dashboard separates My assignments from Department inbox, each with
-accessible totals, new counts, pending and completed counts. Department inbox
+Staff dashboard separates My Assignments from Division Inbox, each with
+accessible totals, new counts, pending and completed counts. Division Inbox
 contains only records with no individual assignee. Personal documents are
-visible to the assignee, administrators, ORD and records officers; department
+visible to the assignee, administrators, ORD and records officers; division
 peers and read-only reviewers cannot view them. File, print, export and cached
 print-image requests enforce the same permissions. Refresh loads new work.
 
-New means the personal assignment or shared department inbox has not been acknowledged.
+New means the personal assignment or shared division inbox has not been acknowledged.
 Opening a document or changing status does not dismiss New. Choose Acknowledge
 document in View document. It records the actor without changing For Comment,
-For Signature or another saved status. One department member acknowledges a
-shared document for that department; other assigned departments remain independent. Changing assignee, assigned
-department or requested action creates a new routing revision to acknowledge.
+For Signature or another saved status. One division member acknowledges a
+shared document for that division; other assigned divisions remain independent. Changing assignee, assigned
+division or requested action creates a new routing revision to acknowledge.
 
-Account management > Add new department registers a unique code and name.
-Departments persist without needing a staff account. Add staff and Edit staff
-use real department dropdowns; New document loads the current directory when
+Account Management > Add new division registers a unique code and name.
+Divisions persist without needing a staff account. Add staff and Edit staff
+use real division dropdowns; New document loads the current directory when
 opened. Add staff uses a compact two-column form with a half-width password.
 
 Archived individual accounts have Delete permanently for administrators.
@@ -515,17 +515,17 @@ was removed, refresh the print selection before continuing. One-document
 individual slips still go directly to printing with their saved details.
 
 VERSION 0.1.7 — REVIEW, RECEIPT AND PRINTING
-- Staff is the collective term for employees. Staff navigation uses My assignments
-  and Department inbox; the Departments dropdown is retained for office oversight.
+- Staff is the collective term for employees. Staff navigation uses My Assignments
+  and Division Inbox; the Divisions dropdown is retained for office oversight.
 - Acknowledge document records who received the assignment without changing status.
-  One member acknowledges a shared document for their department. Other assigned
-  departments acknowledge separately. Personal assignments remain per assignee.
+  One member acknowledges a shared document for their division. Other assigned
+  divisions acknowledge separately. Personal assignments remain per assignee.
   Opening a record does not acknowledge it. Refresh to see colleagues' acknowledgements.
 - For Comment displays Comments / recommendations in View/Edit and New document.
   Save changes to retain text and attributed history. Comments remain visible when
   the status moves on. For Signature remains a paper/ink process; the officer
   updates status after signing. There is no automatic signature or completion.
-- Choose Year on Dashboard or beside document filters (including Deleted documents).
+- Choose Year on Dashboard or beside document filters (including Deleted Documents).
   Counts, rows, matrix print and ordinary exports follow this filter. The year uses
   the RO1 register reference first, then routed date, then registration year.
   All years shows the complete accessible history. Explicit selected rows remain

@@ -58,7 +58,7 @@ ALIASES = {
     "hardcopyrouted": "hard", "actiontaken":"taken", "hardcopyroutedon": "hard",
     "title":"subject", "documentsubject":"subject", "documenttitle":"subject",
     "referencenumber":"reference", "documentno":"reference", "documentnumber":"reference",
-    "assigneddepartment":"assigned", "responsibleoffice":"assigned", "assignedoffice":"assigned",
+    "assigneddepartment":"assigned", "assigneddivision":"assigned", "responsibledivision":"assigned", "division":"assigned", "responsibleoffice":"assigned", "assignedoffice":"assigned",
     "actionrequired":"action", "requestedaction":"action", "documentstatus":"status",
 }
 def now():
@@ -114,6 +114,8 @@ def init():
             c.execute("ALTER TABLE records ADD COLUMN deleted_at TEXT")
         if "assigned_user_id" not in record_columns:
             c.execute("ALTER TABLE records ADD COLUMN assigned_user_id INTEGER REFERENCES users(id)")
+        if "assignments" not in record_columns:
+            c.execute("ALTER TABLE records ADD COLUMN assignments TEXT")
         if "routing_revision" not in record_columns:
             c.execute("ALTER TABLE records ADD COLUMN routing_revision INTEGER NOT NULL DEFAULT 1")
         if "comment_text" not in record_columns:
@@ -575,6 +577,14 @@ def get_record(c, rid):
     staff = c.execute("SELECT id,name,username,department,active,archived_at FROM users WHERE id=?",
                       (result["assigned_user_id"],)).fetchone()
     result["assigned_staff"] = dict(staff) if staff else None
+    result["assignments"] = json.loads(result["assignments"]) if result["assignments"] is not None else [
+        {"division":code,"user_ids":[result["assigned_user_id"]] if result["assigned_user_id"] is not None else []}
+        for code in result["departments"]]
+    result["assigned_user_ids"] = list(dict.fromkeys(uid for group in result["assignments"] for uid in group["user_ids"]))
+    result["shared_divisions"] = [group["division"] for group in result["assignments"] if not group["user_ids"]]
+    result["assigned_personnel"] = [dict(member) for uid in result["assigned_user_ids"]
+        if (member := c.execute("SELECT id,name,username,department,active,archived_at FROM users WHERE id=?",(uid,)).fetchone())]
+
     result["year"] = record_year(result)
     result["routed_date"] = record_date(result)
     return result
@@ -616,11 +626,11 @@ def department_catalog(c):
 def require_department(c, code):
     code = str(code).strip().upper()
     if code not in department_catalog(c):
-        raise ValueError("Choose a registered department. Add new departments in Account management first.")
+        raise ValueError('Choose a registered division. Add new divisions in Account Management first.')
     return code
 
 def receipt_state(c, user, record):
-    if record["assigned_user_id"] is None and user["department"].upper() in record["departments"]:
+    if user["department"].upper() in record.get("shared_divisions", record["departments"] if record["assigned_user_id"] is None else []):
         ack = c.execute("""SELECT a.at,u.name FROM department_acknowledgements a JOIN users u ON u.id=a.user_id
             WHERE a.record_id=? AND a.department=? AND a.routing_revision=?""",
             (record["id"],user["department"].upper(),record["routing_revision"])).fetchone()
@@ -655,8 +665,50 @@ def assignment_staff(c, body, departments, previous=None):
     if not staff or not staff["active"] or staff["archived_at"] or staff["deleted_at"] or staff["account_type"] != "individual" or staff["role"] == "viewer":
         raise ValueError("Choose an active staff account.")
     if len(departments) != 1 or staff["department"].upper() != departments[0]:
-        raise ValueError("The selected staff member must belong to the selected department.")
+        raise ValueError('The selected staff member must belong to the selected division.')
     return int(value)
+
+def validated_assignments(c, body, assigned, previous=None):
+    """Normalize recipients and validate every personnel/division pair atomically."""
+    if "assignments" not in body:
+        codes = assigned_departments(assigned, department_catalog(c))
+        staff = assignment_staff(c, body, codes, (previous or {}).get("assigned_user_id"))
+        return [{"division":code,"user_ids":[staff] if staff is not None else []} for code in codes]
+    groups = body["assignments"]
+    if not isinstance(groups,list) or len(groups)>50:
+        raise ValueError("Choose up to 50 divisions.")
+    result, seen, total = [], set(), 0
+    old = {(g["division"],uid) for g in (previous or {}).get("assignments",[]) for uid in g["user_ids"]}
+    for group in groups:
+        if not isinstance(group,dict) or set(group)!={"division","user_ids"}:
+            raise ValueError("Choose a division and its personnel.")
+        code = require_department(c,group["division"])
+        users = group["user_ids"]
+        if code in seen or not isinstance(users,list) or len(users)>200:
+            raise ValueError("Use each division once and choose valid personnel.")
+        seen.add(code); ids=[]
+        for value in users:
+            if isinstance(value,bool) or not str(value).isdigit() or int(value) in ids:
+                raise ValueError("Choose valid, distinct personnel accounts.")
+            uid=int(value)
+            staff=c.execute("SELECT * FROM users WHERE id=?",(uid,)).fetchone()
+            if not staff or staff["department"].upper()!=code:
+                raise ValueError("Each selected person must belong to that division.")
+            if (code,uid) not in old and (not staff["active"] or staff["archived_at"] or staff["deleted_at"] or staff["account_type"]!='individual' or staff["role"]=='viewer'):
+                raise ValueError("Choose active individual personnel accounts.")
+            ids.append(uid)
+        total+=len(ids) or 1
+        if total>200: raise ValueError("Choose up to 200 routing recipients.")
+        result.append({"division":code,"user_ids":ids})
+    return result
+
+def legacy_assignee(groups):
+    return groups[0]["user_ids"][0] if len(groups)==1 and len(groups[0]["user_ids"])==1 else None
+
+def recipient_destinations(record):
+    names={person["id"]:person["name"] for person in record.get("assigned_personnel",[])}
+    return [group["division"]+(" — "+names.get(uid,"Retired personnel account") if uid is not None else "")
+        for group in record.get("assignments",[]) for uid in (group["user_ids"] or [None])] or [record["cells"].get(record["mappings"].get("assigned"),"")]
 
 def canonical_status(value):
     value = str(value).strip()
@@ -698,9 +750,8 @@ def can_oversee(user):
 def department_access(user, record):
     if can_oversee(user):
         return True
-    if record["assigned_user_id"] is not None:
-        return record["assigned_user_id"] == user["id"]
-    return user["department"].upper() in record["departments"]
+    return user["id"] in record.get("assigned_user_ids", [record["assigned_user_id"]]) or user["department"].upper() in record.get(
+        "shared_divisions", record["departments"] if record["assigned_user_id"] is None else [])
 
 PRINT_LOCK = threading.Lock()
 
@@ -712,8 +763,13 @@ def filled_docx(record, events):
     if not routes:
         routes=[{"from":"ORD","to":cells.get(mapping.get("assigned"),""),
                  "date":cells.get(mapping.get("hard"),""),"time":""}]
-    routes=[{**route,"date":printed_date(route.get("date","")),"note":route.get("action_taken","")} for route in routes]
-    routes[-1]["note"]=cells.get("Action Taken","")
+    expanded=[]
+    for index,route in enumerate(routes):
+        recipients=route.get("recipients") or (recipient_destinations(record) if index==len(routes)-1 else [route.get("to","")])
+        for recipient in recipients:
+            expanded.append({**route,"to":recipient,"date":printed_date(route.get("date","")),
+                "note":cells.get("Action Taken","") if index==len(routes)-1 else route.get("action_taken","")})
+    routes=expanded
     return combined_sheet(ROOT/"templates/routing-slip.docx",routes,cells.get("Subject",""),cells.get("Ref. No.",""))
 
 def original_body_tables(children, namespaces):
@@ -777,7 +833,7 @@ def selected_records(c, user, ids, limit=100):
     for rid in dict.fromkeys(str(value) for value in ids):
         record = get_record(c, rid)
         if not department_access(user, record):
-            raise PermissionError("One of the selected documents is outside your department access.")
+            raise PermissionError('One of the selected documents is outside your division access.')
         if record["deleted_at"]:
             raise ValueError("Restore deleted documents before printing or exporting them.")
         records.append(record)
@@ -815,39 +871,41 @@ def filled_slips(c, records):
         return output.getvalue()
 
 def shared_slip_draft(c, records):
-    rows = []
+    rows=[]
     for record in records:
-        entry = c.execute("SELECT route FROM events WHERE record_id=? AND route IS NOT NULL ORDER BY id DESC LIMIT 1", (record["id"],)).fetchone()
-        route = json.loads(entry["route"]) if entry else {}
-        cells = record["cells"]
-        note = cells.get("Action Taken", "")
-        rows.append({"id":record["id"],"version":record["version"],"reference":cells.get("Ref. No.",""),
-                     "subject":cells.get("Subject",""),"from":route.get("from","ORD"),"to":cells.get("Assigned to",""),
-                     "date":cells.get("Hard Copy Routed") or route.get("date",""),"time":route.get("time",""),
-                     "note":note,"sign":"","received":""})
-    return {"subject":"SELECTED DOCUMENTS","rows":rows}
+        entry=c.execute("SELECT route FROM events WHERE record_id=? AND route IS NOT NULL ORDER BY id DESC LIMIT 1",(record["id"],)).fetchone()
+        route=json.loads(entry["route"]) if entry else {}
+        cells=record["cells"]; recipients=recipient_destinations(record)
+        for index,recipient in enumerate(recipients):
+            row={"id":record["id"],"version":record["version"],"reference":cells.get("Ref. No.",""),
+                "subject":cells.get("Subject",""),"from":route.get("from","ORD"),"to":recipient,
+                "date":cells.get("Hard Copy Routed") or route.get("date",""),"time":route.get("time",""),
+                "note":cells.get("Action Taken",""),"sign":"","received":""}
+            if len(recipients)>1: row["row_key"]=record["id"]+":"+str(index)
+            rows.append(row)
+    return {"subject":records[0]["cells"].get("Subject","")[:200] if len(records)==1 else "SELECTED DOCUMENTS","rows":rows}
 
 def combined_document_rows(c, records, overrides=None):
     from routing import combined_sheet, printed_date
     draft = shared_slip_draft(c,records)
     if overrides is not None:
-        if len(records) < 2 or not isinstance(overrides,dict):
+        if len(draft["rows"]) < 2 or not isinstance(overrides,dict):
             raise ValueError("Print-only edits are available for multiple documents on a shared slip.")
         title = overrides.get("subject")
         if not isinstance(title,str) or not title.strip() or len(title)>200:
             raise ValueError("Enter a shared slip subject of up to 200 characters.")
         edits = overrides.get("rows")
-        if not isinstance(edits,list) or len(edits)!=len(records):
+        if not isinstance(edits,list) or len(edits)!=len(draft["rows"]):
             raise ValueError("Reopen the shared slip editor and review every selected document.")
-        by_id = {row.get("id"):row for row in edits if isinstance(row,dict) and isinstance(row.get("id"),str)}
-        if len(by_id)!=len(records) or set(by_id)!={r["id"] for r in records}:
+        by_id = {row.get("row_key",row.get("id")):row for row in edits if isinstance(row,dict) and isinstance(row.get("id"),str) and isinstance(row.get("row_key",row.get("id")),str)}
+        if len(by_id)!=len(draft["rows"]) or set(by_id)!={r.get("row_key",r["id"]) for r in draft["rows"]}:
             raise ValueError("The shared slip selection does not match the requested documents.")
         limits = {"subject":500,"from":120,"to":200,"date":80,"time":80,"note":3000,"sign":120,"received":200}
         for row in draft["rows"]:
-            edit = by_id[row["id"]]
-            if edit.get("version") != row["version"]:
+            edit = by_id[row.get("row_key",row["id"])]
+            if edit.get("id") != row["id"] or edit.get("version") != row["version"]:
                 raise ValueError("A saved document changed. Reopen the printing page to refresh the shared slip.")
-            if set(edit)-set(limits)-{"id","version"}:
+            if set(edit)-set(limits)-{"id","version","row_key"}:
                 raise ValueError("Only the shared slip text fields can be edited. References stay unchanged.")
             for key,limit in limits.items():
                 if key in edit:
@@ -1079,7 +1137,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/api/record/"):
                 r = get_record(c, path.split("/")[-1])
                 if not department_access(user, r):
-                    self.respond(403, {"error": "This record belongs to another department."})
+                    self.respond(403, {"error": 'This record belongs to another division.'})
                     return
                 source=c.execute("SELECT info FROM record_sources WHERE record_id=?",(r["id"],)).fetchone()
                 r["source"]=json.loads(source["info"]) if source else None
@@ -1282,9 +1340,10 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as c:
                 records = selected_records(c, user, body.get("ids"), 10000 if path == "/api/export" else 100)
                 if path == "/api/slip-draft":
-                    if len(records)<2:
-                        raise ValueError("Select at least two documents for a shared slip.")
-                    self.respond(200,shared_slip_draft(c,records))
+                    draft=shared_slip_draft(c,records)
+                    if len(draft["rows"])<2:
+                        raise ValueError("Select multiple documents or a document with multiple recipients.")
+                    self.respond(200,draft)
                     return
                 if path in ("/api/print-batch", "/api/print-job"):
                     content = render_slip_pdf(batch_document(c, records, str(body.get("mode", "combined")),body.get("draft")))
@@ -1301,12 +1360,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/acknowledge":
                 r = get_record(c,body["id"])
                 if not department_access(user,r):
-                    raise PermissionError("This document is not assigned to your account or department inbox.")
+                    raise PermissionError('This document is not assigned to your account or division inbox.')
                 if r["deleted_at"] or body.get("version") != r["version"]:
                     self.respond(409,{"error":"This document changed. Reopen it before acknowledging."})
                     return
                 department = user["department"].upper()
-                shared = r["assigned_user_id"] is None and department in r["departments"]
+                shared = department in r["shared_divisions"]
                 if shared:
                     added = c.execute("INSERT OR IGNORE INTO department_acknowledgements VALUES(?,?,?,?,?)",
                         (r["id"],department,r["routing_revision"],user["id"],now())).rowcount
@@ -1321,18 +1380,18 @@ class Handler(BaseHTTPRequestHandler):
                 code = str(body.get("code", "")).strip().upper()
                 name = str(body.get("name", "")).strip()
                 if not re.fullmatch(r"[A-Z][A-Z0-9_-]{1,19}", code) or not 2 <= len(name) <= 120:
-                    raise ValueError("Use a 2–20 character department code and a 2–120 character department name.")
+                    raise ValueError('Use a 2–20 character division code and a 2–120 character division name.')
                 if code in department_catalog(c):
-                    raise ValueError("That department code already exists.")
+                    raise ValueError('That division code already exists.')
                 c.execute("INSERT INTO departments VALUES(?,?,?)", (code,name,now()))
-                administration_event(c,user,"Department added",{"code":code,"name":name})
+                administration_event(c,user,'Division added',{"code":code,"name":name})
                 self.respond(200,{"ok":True,"code":code})
             elif path == "/api/account-purge":
                 if user["role"] != "admin":
                     raise PermissionError("Administrator access required.")
                 target = c.execute("SELECT * FROM users WHERE id=? AND deleted_at IS NULL",(body["id"],)).fetchone()
                 if not target or not target["archived_at"] or target["account_type"] != "individual" or target["id"] == user["id"]:
-                    raise ValueError("Only archived individual staff accounts can be permanently deleted.")
+                    raise ValueError('Only archived individual personnel accounts can be permanently deleted.')
                 if body.get("confirmation") != target["username"]:
                     raise ValueError("Type the exact username to confirm permanent account deletion.")
                 administration_event(c,user,"Staff login/profile permanently deleted",{"user_id":target["id"],"username":target["username"]})
@@ -1388,7 +1447,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 r = get_record(c, body["id"])
                 if not department_access(user, r):
-                    self.respond(403, {"error": "This record belongs to another department."})
+                    self.respond(403, {"error": 'This record belongs to another division.'})
                     return
                 if r["deleted_at"]:
                     raise ValueError("Restore this document before editing.")
@@ -1411,27 +1470,29 @@ class Handler(BaseHTTPRequestHandler):
                 if comment != r["comment_text"] and not (r["comment_text"] or
                     canonical_status(r["cells"].get(status_column,"")) == "For Comment" or cells.get(status_column) == "For Comment"):
                     raise ValueError("Set the document to For Comment before entering comments.")
-                staff_id = r["assigned_user_id"]
+                groups = r["assignments"]
                 if role_editor(user):
-                    codes = assigned_departments(new_assigned, department_catalog(c))
-                    previous = staff_id
-                    if "assigned_user_id" not in body and new_assigned != old_assigned:
-                        previous = None
-                    staff_id = assignment_staff(c, body, codes, previous)
-                rerouted = (new_assigned != old_assigned or staff_id != r["assigned_user_id"] or
+                    if "assignments" in body or "assigned_user_id" in body or new_assigned != old_assigned:
+                        previous = r if new_assigned == old_assigned else None
+                        groups = validated_assignments(c,body,new_assigned,r if "assignments" in body else previous)
+                    if "assignments" in body:
+                        new_assigned = " / ".join(g["division"] for g in groups)
+                        if not r["mappings"].get("assigned") and groups:
+                            raise ValueError("Map Assigned to in Worksheet settings before assigning recipients.")
+                        if r["mappings"].get("assigned"): cells[r["mappings"]["assigned"]] = new_assigned
+                staff_id = legacy_assignee(groups)
+                rerouted = (new_assigned != old_assigned or groups != r["assignments"] or
                             cells.get(r["mappings"].get("action"), "") != r["cells"].get(r["mappings"].get("action"), ""))
-                c.execute("UPDATE records SET cells=?,comment_text=?,assigned_user_id=?,version=version+1,routing_revision=routing_revision+? WHERE id=?",
-                          (json.dumps(cells), comment, staff_id, int(rerouted), r["id"]))
+                c.execute("UPDATE records SET cells=?,comment_text=?,assigned_user_id=?,assignments=?,version=version+1,routing_revision=routing_revision+? WHERE id=?",
+                          (json.dumps(cells), comment, staff_id, json.dumps(groups), int(rerouted), r["id"]))
                 event(c, r["id"], user, "Updated record")
                 if comment != r["comment_text"]:
                     event(c,r["id"],user,"Comments updated: " + (comment or "[cleared]"))
-                if staff_id != r["assigned_user_id"]:
-                    name = c.execute("SELECT name FROM users WHERE id=?", (staff_id,)).fetchone() if staff_id else None
-                    event(c, r["id"], user, "Assigned staff: " + (name["name"] if name else "Department assignment only"))
-                if new_assigned and (new_assigned != old_assigned or
-                    cells.get(r["mappings"].get("action"), "") != r["cells"].get(r["mappings"].get("action"), "")):
+                if groups != r["assignments"]:
+                    event(c,r["id"],user,"Assigned staff / divisions: " + "; ".join(recipient_destinations(get_record(c,r["id"]))))
+                if new_assigned and rerouted:
                     event(c, r["id"], user, "Routed record", {"from": user["department"], "to": new_assigned,
-                          "date": datetime.now().strftime("%m/%d/%Y"), "time": datetime.now().strftime("%I:%M %p"),
+                          "recipients":recipient_destinations(get_record(c,r["id"])), "date": datetime.now().strftime("%m/%d/%Y"), "time": datetime.now().strftime("%I:%M %p"),
                           "action_taken":cells.get("Action Taken", ""), "received": ""})
                 self.respond(200, {"ok": True})
             elif path == "/api/new":
@@ -1494,19 +1555,27 @@ class Handler(BaseHTTPRequestHandler):
                 status_column = mapping.get("status")
                 if status_column:
                     cells[status_column] = canonical_status(cells.get(status_column, ""))
-                staff_id = assignment_staff(c, body, assigned_departments(assigned, department_catalog(c)))
+                groups = validated_assignments(c,body,assigned)
+                staff_id = legacy_assignee(groups)
+                if "assignments" in body:
+                    assigned = " / ".join(g["division"] for g in groups)
+                    if not mapping.get("assigned") and groups:
+                        raise ValueError("Map Assigned to in Worksheet settings before assigning recipients.")
+                    if mapping.get("assigned"): cells[mapping["assigned"]] = assigned
                 rid = uuid.uuid4().hex
                 comment = body.get("comment_text", "")
                 if not isinstance(comment,str) or len(comment)>20000 or (comment and cells.get(status_column)!="For Comment"):
                     raise ValueError("Comments require For Comment status and must be up to 20,000 characters.")
-                c.execute("INSERT INTO records(id,collection_id,cells,version,created,assigned_user_id,comment_text) VALUES(?,?,?,?,?,?,?)",
-                          (rid, cid, json.dumps(cells), 1, now(), staff_id, comment))
-                event(c, rid, user, "Document registered")
+                c.execute("INSERT INTO records(id,collection_id,cells,version,created,assigned_user_id,comment_text,assignments) VALUES(?,?,?,?,?,?,?,?)",
+                          (rid, cid, json.dumps(cells), 1, now(), staff_id, comment, json.dumps(groups)))
+                event(c, rid, user, 'Document Registered')
                 if comment:
                     event(c,rid,user,"Comments added: " + comment)
                 if staff_id:
                     staff_name = c.execute("SELECT name FROM users WHERE id=?", (staff_id,)).fetchone()["name"]
                     event(c, rid, user, "Assigned staff: " + staff_name)
+                elif groups:
+                    event(c,rid,user,"Assigned personnel / divisions: " + "; ".join(recipient_destinations(get_record(c,rid))))
                 if source:
                     entries=[{"path":"original","name":source["filename"],"kind":
                               "Original import" if source["type"]=="Spreadsheet" else "Source email" if source["type"]=="Email" else "Source document"}]+metadata["attachments"]
@@ -1520,7 +1589,7 @@ class Handler(BaseHTTPRequestHandler):
                     event(c,rid,user,"Registered from "+source["filename"]+" ("+str(len(metadata["attachments"]))+" attachments)")
                 if assigned:
                     event(c, rid, user, "Routed record", {"from":user["department"], "to":assigned,
-                          "date":datetime.now().strftime("%m/%d/%Y"), "time":datetime.now().strftime("%I:%M %p"),
+                          "recipients":recipient_destinations(get_record(c,rid)), "date":datetime.now().strftime("%m/%d/%Y"), "time":datetime.now().strftime("%I:%M %p"),
                           "action_taken":cells.get("Action Taken", ""), "received":""})
                 self.respond(200, {"id": rid, "collection": cid})
             elif path == "/api/archive-collections":
@@ -1543,7 +1612,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Select worksheets containing between 1 and 10,000 active documents.")
                 for record in records:
                     c.execute("UPDATE records SET deleted_at=?,version=version+1 WHERE id=?", (now(), record["id"]))
-                    event(c, record["id"], user, "Moved to Deleted documents (selected imported worksheets)")
+                    event(c, record["id"], user, 'Moved to Deleted Documents (selected imported worksheets)')
                 self.respond(200, {"ok":True,"count":len(records)})
             elif path in ("/api/restore-batch", "/api/purge-batch"):
                 if not role_editor(user):
@@ -1586,16 +1655,16 @@ class Handler(BaseHTTPRequestHandler):
                 at = now()
                 for r in records:
                     c.execute("UPDATE records SET deleted_at=?,version=version+1 WHERE id=?", (at, r["id"]))
-                    event(c, r["id"], user, "Moved to Deleted documents (selected batch)")
+                    event(c, r["id"], user, 'Moved to Deleted Documents (selected batch)')
                 self.respond(200, {"ok":True, "count":len(records)})
             elif path == "/api/purge":
                 if user["role"] != "admin":
                     raise PermissionError("Only an administrator can permanently delete documents.")
                 r = get_record(c, body["id"])
                 if not r["deleted_at"]:
-                    raise ValueError("Move the document to Deleted documents first.")
+                    raise ValueError('Move the document to Deleted Documents first.')
                 if body.get("version") != r["version"]:
-                    self.respond(409, {"error":"This document changed. Refresh Deleted documents before continuing."})
+                    self.respond(409, {"error":'This document changed. Refresh Deleted Documents before continuing.'})
                     return
                 reference = r["cells"].get("Ref. No.", "") or r["id"][:8].upper()
                 if str(body.get("confirmation", "")).strip() != reference:
@@ -1612,7 +1681,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 deleted = now() if path == "/api/archive" else None
                 c.execute("UPDATE records SET deleted_at=?,version=version+1 WHERE id=?", (deleted, r["id"]))
-                event(c, r["id"], user, "Moved to Deleted documents" if deleted else "Document restored")
+                event(c, r["id"], user, 'Moved to Deleted Documents' if deleted else "Document restored")
                 self.respond(200, {"ok": True})
             elif path in ("/api/account-archive", "/api/account-restore"):
                 if user["role"] != "admin":
@@ -1642,7 +1711,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 target = c.execute("SELECT * FROM users WHERE id=? AND deleted_at IS NULL", (body["id"],)).fetchone()
                 if not target:
-                    raise ValueError("Department account not found.")
+                    raise ValueError('Division account not found.')
                 if target["archived_at"]:
                     raise ValueError("Restore this archived account before editing or enabling it.")
                 username = str(body.get("username", "")).strip().upper()
@@ -1654,7 +1723,7 @@ class Handler(BaseHTTPRequestHandler):
                 if account_type not in ("individual", "department"):
                     raise ValueError("Invalid account type.")
                 if not username or not name or not department:
-                    raise ValueError("Complete the department details.")
+                    raise ValueError('Complete the division details.')
                 if role not in ("admin", "records", "staff", "viewer"):
                     raise ValueError("Invalid access setting.")
                 if target["id"] == user["id"] and not active:
@@ -1665,7 +1734,7 @@ class Handler(BaseHTTPRequestHandler):
                 duplicate = c.execute("SELECT id FROM users WHERE username=? COLLATE NOCASE AND id<>?",
                                       (username, target["id"])).fetchone()
                 if duplicate:
-                    raise ValueError("That department username already exists.")
+                    raise ValueError('That division username already exists.')
                 c.execute("UPDATE users SET username=?,name=?,department=?,role=?,active=?,account_type=? WHERE id=?",
                           (username, name, department, role, active, account_type, target["id"]))
                 if not active:
@@ -1677,7 +1746,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 target = c.execute("SELECT id,archived_at FROM users WHERE id=? AND deleted_at IS NULL", (body["id"],)).fetchone()
                 if not target:
-                    raise ValueError("Department account not found.")
+                    raise ValueError('Division account not found.')
                 if target["archived_at"]:
                     raise ValueError("Restore this archived account before generating a recovery code.")
                 code = recovery_code()
@@ -1739,7 +1808,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not all(body.get(k, "").strip() for k in ("username", "name", "department")):
                     raise ValueError("Complete all account details.")
                 if c.execute("SELECT id FROM users WHERE username=? COLLATE NOCASE", (body["username"].strip(),)).fetchone():
-                    raise ValueError("That department username already exists.")
+                    raise ValueError('That division username already exists.')
                 code = recovery_code()
                 c.execute("INSERT INTO users(username,password,name,role,department,recovery) VALUES(?,?,?,?,?,?)",
                           (body["username"].strip(), password_hash(body["password"]), body["name"].strip(),
