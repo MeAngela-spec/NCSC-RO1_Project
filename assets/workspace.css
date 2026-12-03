@@ -1100,6 +1100,8 @@
     border-radius: 9px 11px 13px 13px;
     background: linear-gradient(130deg,var(--folder-light),var(--folder-dark));
     box-shadow: inset 0 1px 2px #ffffff80;
+    opacity: var(--folder-back-opacity,1);
+    transition: opacity .22s ease;
   }
   body[data-workspace] .division-folder-back::before {
     content: "";
@@ -1146,6 +1148,7 @@
   body[data-workspace] .division-folder .paper-two { right: 16px; top: 8px; transform: rotate(11deg); }
   body[data-workspace] .division-folder-front {
     position: absolute;
+    isolation: isolate;
     inset: 42px 0 0;
     display: flex;
     align-items: center;
@@ -1154,8 +1157,22 @@
     padding: 20px 14px 12px;
     border: 1px solid #ffffff66;
     border-radius: 8px 12px 13px 13px;
-    background: linear-gradient(155deg,var(--folder-light) 0%,var(--folder-mid) 52%,var(--folder-dark));
+    background: linear-gradient(155deg,rgba(var(--folder-rgb),.24),rgba(var(--folder-rgb),.48) 52%,rgba(var(--folder-rgb),.62));
+    backdrop-filter: blur(2px);
     box-shadow: inset 0 1px 2px #ffffffb3,inset 0 -3px 6px #1732611a,0 2px 3px #17326118;
+  }
+  /* Fade the solid cover, revealing papers through the tinted glass underneath.
+     Keep labels opaque rather than fading the entire interactive button. */
+  body[data-workspace] .division-folder-front::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(155deg,var(--folder-light) 0%,var(--folder-mid) 52%,var(--folder-dark));
+    opacity: var(--folder-cover,1);
+    transition: opacity .22s ease;
+    pointer-events: none;
   }
   body[data-workspace] .division-folder-front::before {
     content: "";
@@ -1169,12 +1186,14 @@
     border-top: 1px solid #ffffff88;
     transform: skewX(-22deg);
     transform-origin: bottom left;
+    opacity: var(--folder-tab-opacity,1);
+    transition: opacity .22s ease;
   }
   body[data-workspace] .division-folder-code {
     position: relative;
     min-width: 0;
     max-width: calc(100% - 28px);
-    color: #fff;
+    color: var(--folder-ink,#fff);
     text-shadow: 0 1px 3px #16336445;
     font-size: 22px;
     font-weight: 750;
@@ -1182,6 +1201,7 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    transition: color .22s ease;
   }
   body[data-workspace] .division-folder[data-department="__unassigned__"] .division-folder-code { font-size: 15px; }
   body[data-workspace] .division-folder-open {
@@ -1192,8 +1212,9 @@
     height: 23px;
     border: 1px solid #ffffff45;
     border-radius: 50%;
-    color: #fff;
+    color: var(--folder-ink,#fff);
     background: #ffffff18;
+    transition: color .22s ease;
   }
   body[data-workspace] .division-folder-open svg { width: 14px; height: 14px; }
   body[data-workspace] .division-folder .department-summary-copy { flex: none; width: 100%; }
@@ -1201,6 +1222,10 @@
   body[data-workspace] .division-folder .department-summary-copy small { color: #66758b; font-size: 12px; line-height: 1.45; margin-top: 3px; }
   body[data-workspace] .division-folder-count { margin-top: auto; padding-top: 8px; color: #455975; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
   body[data-workspace] .department-summary.division-folder:focus-visible {
+    --folder-cover: 0;
+    --folder-back-opacity: .72;
+    --folder-tab-opacity: .6;
+    --folder-ink: #142e53;
     outline: 3px solid #3765b8;
     outline-offset: 3px;
     border-color: rgba(var(--folder-rgb),.22);
@@ -1209,6 +1234,10 @@
   }
   @media (hover: hover) and (pointer: fine) {
     body[data-workspace] .department-summary.division-folder:hover {
+      --folder-cover: 0;
+      --folder-back-opacity: .72;
+      --folder-tab-opacity: .6;
+      --folder-ink: #142e53;
       transform: translateY(-4px);
       border-color: rgba(var(--folder-rgb),.18);
       background: linear-gradient(145deg,rgba(var(--folder-rgb),.09),#fff 80%);
