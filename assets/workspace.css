@@ -1044,6 +1044,8 @@
     --folder-mid: #4586e7;
     --folder-dark: #2761bc;
     --folder-rgb: 51,112,208;
+    --folder-cover: 0;
+    --folder-ink: #354968;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1062,24 +1064,6 @@
     transform: none;
     transition: transform .22s ease,box-shadow .22s ease,border-color .22s ease,background .22s ease;
   }
-  body[data-workspace] .division-folder:nth-child(3n+2) {
-    --folder-light: #e69aab;
-    --folder-mid: #bf5772;
-    --folder-dark: #933b58;
-    --folder-rgb: 174,65,94;
-  }
-  body[data-workspace] .division-folder:nth-child(3n) {
-    --folder-light: #9caee1;
-    --folder-mid: #647fc2;
-    --folder-dark: #3d5496;
-    --folder-rgb: 84,109,176;
-  }
-  body[data-workspace] .division-folder[data-department="__unassigned__"] {
-    --folder-light: #b2bccd;
-    --folder-mid: #7e8ba6;
-    --folder-dark: #55647f;
-    --folder-rgb: 100,118,149;
-  }
   body[data-workspace] .department-summary.division-folder::before,
   body[data-workspace] .department-summary.division-folder::after { content: none; }
   body[data-workspace] .division-folder-art {
@@ -1091,17 +1075,16 @@
     max-width: 100%;
     height: 116px;
     margin: 0 0 14px;
-    filter: drop-shadow(0 8px 6px rgba(var(--folder-rgb),.19));
+    filter: drop-shadow(0 8px 6px #53637c22);
     transition: filter .22s ease;
   }
   body[data-workspace] .division-folder-back {
     position: absolute;
+    isolation: isolate;
     inset: 19px 5px 3px;
     border-radius: 9px 11px 13px 13px;
-    background: linear-gradient(130deg,var(--folder-light),var(--folder-dark));
-    box-shadow: inset 0 1px 2px #ffffff80;
-    opacity: var(--folder-back-opacity,1);
-    transition: opacity .22s ease;
+    background: linear-gradient(130deg,#ffffffc9,#dfe5ee8c);
+    box-shadow: inset 0 1px 2px #fff,inset 0 0 0 1px #cad3e166;
   }
   body[data-workspace] .division-folder-back::before {
     content: "";
@@ -1111,8 +1094,19 @@
     width: 43%;
     height: 17px;
     border-radius: 8px 12px 0 0;
-    background: linear-gradient(120deg,var(--folder-light),var(--folder-mid));
+    background: var(--folder-tab-fill,linear-gradient(120deg,#ffffffe6,#e1e7f0b3));
     box-shadow: inset 0 1px 1px #ffffff80;
+  }
+  body[data-workspace] .division-folder-back::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: linear-gradient(130deg,var(--folder-light),var(--folder-dark));
+    opacity: var(--folder-cover);
+    transition: opacity .22s ease;
+    pointer-events: none;
   }
   body[data-workspace] .division-folder-paper {
     position: absolute;
@@ -1157,11 +1151,11 @@
     padding: 20px 14px 12px;
     border: 1px solid #ffffff66;
     border-radius: 8px 12px 13px 13px;
-    background: linear-gradient(155deg,rgba(var(--folder-rgb),.24),rgba(var(--folder-rgb),.48) 52%,rgba(var(--folder-rgb),.62));
+    background: linear-gradient(155deg,#ffffffbd,#f5f7fb99 52%,#e7ecf4b3);
     backdrop-filter: blur(2px);
     box-shadow: inset 0 1px 2px #ffffffb3,inset 0 -3px 6px #1732611a,0 2px 3px #17326118;
   }
-  /* Fade the solid cover, revealing papers through the tinted glass underneath.
+  /* White glass at rest; a shared blue tint fades in on hover or keyboard focus.
      Keep labels opaque rather than fading the entire interactive button. */
   body[data-workspace] .division-folder-front::after {
     content: "";
@@ -1170,7 +1164,7 @@
     inset: 0;
     border-radius: inherit;
     background: linear-gradient(155deg,var(--folder-light) 0%,var(--folder-mid) 52%,var(--folder-dark));
-    opacity: var(--folder-cover,1);
+    opacity: var(--folder-cover);
     transition: opacity .22s ease;
     pointer-events: none;
   }
@@ -1181,20 +1175,18 @@
     left: -1px;
     width: 54%;
     height: 15px;
-    background: linear-gradient(150deg,var(--folder-light),var(--folder-mid));
+    background: var(--folder-tab-fill,linear-gradient(150deg,#ffffffe6,#e1e7f0b3));
     border-radius: 11px 14px 0 0;
     border-top: 1px solid #ffffff88;
     transform: skewX(-22deg);
     transform-origin: bottom left;
-    opacity: var(--folder-tab-opacity,1);
-    transition: opacity .22s ease;
   }
   body[data-workspace] .division-folder-code {
     position: relative;
     min-width: 0;
     max-width: calc(100% - 28px);
     color: var(--folder-ink,#fff);
-    text-shadow: 0 1px 3px #16336445;
+    text-shadow: var(--folder-text-shadow,none);
     font-size: 22px;
     font-weight: 750;
     letter-spacing: .025em;
@@ -1222,10 +1214,10 @@
   body[data-workspace] .division-folder .department-summary-copy small { color: #66758b; font-size: 12px; line-height: 1.45; margin-top: 3px; }
   body[data-workspace] .division-folder-count { margin-top: auto; padding-top: 8px; color: #455975; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
   body[data-workspace] .department-summary.division-folder:focus-visible {
-    --folder-cover: 0;
-    --folder-back-opacity: .72;
-    --folder-tab-opacity: .6;
-    --folder-ink: #142e53;
+    --folder-cover: .9;
+    --folder-tab-fill: linear-gradient(150deg,var(--folder-light),var(--folder-mid));
+    --folder-ink: #fff;
+    --folder-text-shadow: 0 1px 3px #16336445;
     outline: 3px solid #3765b8;
     outline-offset: 3px;
     border-color: rgba(var(--folder-rgb),.22);
@@ -1234,10 +1226,10 @@
   }
   @media (hover: hover) and (pointer: fine) {
     body[data-workspace] .department-summary.division-folder:hover {
-      --folder-cover: 0;
-      --folder-back-opacity: .72;
-      --folder-tab-opacity: .6;
-      --folder-ink: #142e53;
+      --folder-cover: .9;
+      --folder-tab-fill: linear-gradient(150deg,var(--folder-light),var(--folder-mid));
+      --folder-ink: #fff;
+      --folder-text-shadow: 0 1px 3px #16336445;
       transform: translateY(-4px);
       border-color: rgba(var(--folder-rgb),.18);
       background: linear-gradient(145deg,rgba(var(--folder-rgb),.09),#fff 80%);

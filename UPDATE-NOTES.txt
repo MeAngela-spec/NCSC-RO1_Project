@@ -1,3 +1,12 @@
+3 DECEMBER 2026 - 0.3.3 - WHITE GLASS / BLUE FOLDER HOVER
+
+All Division Summary folders now use translucent white glass by default.
+Hover or keyboard focus fades in the same blue color for every division,
+including unassigned documents. Moving away restores white glass. Labels,
+counts, navigation, hover lift and reduced-motion preferences are preserved.
+
+--- PREVIOUS UPDATES ---
+
 3 DECEMBER 2026 - 0.3.2 - TRANSLUCENT FOLDER HOVER
 
 Division folders reveal a tinted translucent front on hover or keyboard focus.
