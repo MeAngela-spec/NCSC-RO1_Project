@@ -64,7 +64,7 @@ const canonicalStatus = value => Object.hasOwn(statusNames,normalize(value)) ? s
 const statusOf = r => canonicalStatus(mapped(r, 'status'));
 const departmentName = code => code==='__unassigned__' ? 'Documents awaiting division assignment' : state.departments.find(d=>d.code===code)?.name || departments[code] || code;
 const inDepartment = (record,code) => !code || (code==='__unassigned__' ? !record.departments?.length : record.departments?.includes(code));
-const inInbox = (record,scope=state.inboxScope) => scope==='personal' ? (record.assigned_user_ids||[record.assigned_user_id]).includes(state.user.id) : scope==='department' ? (record.shared_divisions||(!record.assigned_user_id?record.departments:[])).includes(state.user.department) : true;
+const inInbox = (record,scope=state.inboxScope) => scope==='interdivision' ? Boolean(record.is_inter_division ?? record.departments?.length>1) : scope==='personal' ? (record.assigned_user_ids||[record.assigned_user_id]).includes(state.user.id) : scope==='department' ? (record.shared_divisions||(!record.assigned_user_id?record.departments:[])).includes(state.user.department) : true;
 const newBadge = record => record.is_new ? '<span class="new-badge">New</span>' : '';
 const inPeriod = record => (!state.year || String(record.year||String(record.created||'').slice(0,4))===state.year) && (!state.date || record.routed_date===state.date);
 function yearFilter() {
@@ -293,7 +293,7 @@ function render() {
     '<div class="workspace"><aside class="sidebar"><div class="sidebar-navigation"><div class="sidebar-identity"><img src="/assets/ncsc-official-logo.jpg" alt="Official NCSC seal"><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong><span>Regional Office I</span></div>' +
     '<p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation"><div class="nav-section nav-section-primary">' +
     navItem('dashboard', 'Dashboard', 'grid') + navItem('documents', editor() ? 'Document Register' : 'Assigned documents', 'file', state.rows.filter(inPeriod).length) +
-    (u.role==='staff'?'<button class="nav-item '+(state.page==='documents'&&state.inboxScope==='personal'?'active':'')+'" data-inbox-scope="personal">'+icon('user')+'My Assignments<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'personal')).length+'</span></button><button class="nav-item '+(state.page==='documents'&&state.inboxScope==='department'?'active':'')+'" data-inbox-scope="department">'+icon('folder')+'Division Inbox<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'department')).length+'</span></button>':'')+
+    (u.role==='staff'?'<button class="nav-item '+(state.page==='documents'&&state.inboxScope==='personal'?'active':'')+'" data-inbox-scope="personal">'+icon('user')+'My Assignments<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'personal')).length+'</span></button><button class="nav-item '+(state.page==='documents'&&state.inboxScope==='department'?'active':'')+'" data-inbox-scope="department">'+icon('folder')+'Division Inbox<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'department')).length+'</span></button><button class="nav-item '+(state.page==='documents'&&state.inboxScope==='interdivision'?'active':'')+'" data-inbox-scope="interdivision">'+icon('users')+'Inter-Division Routing<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'interdivision')).length+'</span></button>':'')+
     '</div>' + (u.role!=='staff'?'<div class="nav-section nav-section-records"><div class="settings-menu nav-divisions"><button type="button" class="nav-item settings-toggle '+(state.department?'active':'')+'" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button>'+
     '<div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(d=>
       '<button type="button" class="nav-item '+(state.page==='documents'&&state.department===d.code?'active':'')+'" data-department="'+esc(d.code)+'" title="'+esc(d.name)+'"'+(state.page==='documents'&&state.department===d.code?' aria-current="page"':'')+'>'+icon('file')+esc(d.code)+'<span class="count">'+state.rows.filter(r=>inPeriod(r)&&r.departments?.includes(d.code)).length+'</span></button>').join('')+'</div></div>':'')+
@@ -352,13 +352,13 @@ function renderDashboard() {
     '<p class="department-summary-note">Counts include accessible active documents. A document assigned to multiple divisions appears in each matching division.</p></section>';
 }
 function renderStaffDashboard() {
-  const sections=[['personal','My Assignments','Documents assigned specifically to your account.'],['department','Division Inbox','Documents shared with your division, with no selected personnel in that division.']];
+  const sections=[['personal','My Assignments','Documents assigned specifically to your account.'],['department','Division Inbox','Documents shared with your division, with no selected personnel in that division.'],['interdivision','Inter-Division Routing','Documents routed to multiple divisions that you can access.']];
   $('content').innerHTML=pageHeading('Dashboard',departmentName(state.user.department),yearFilter()+dateFilter()+button('Refresh','refresh','','refresh'))+statsMarkup()+
     '<div class="staff-inboxes workspace-panel">'+sections.map(([scope,title,description])=>{
       const rows=state.rows.filter(r=>inPeriod(r)&&inInbox(r,scope));
       return '<section class="card"><div class="card-head"><div><h2>'+title+' <span class="inbox-total">'+rows.length+'</span></h2><small>'+description+'</small></div><button class="btn link" data-inbox-scope="'+scope+'">View all</button></div>'+
         '<div class="inbox-summary"><span>'+rows.filter(r=>r.is_new).length+' new · '+rows.filter(r=>statusOf(r)==='Pending').length+' pending · '+rows.filter(r=>statusOf(r)==='Completed').length+' completed</span></div>'+
-        (rows.length?'<div class="assignment-list">'+rows.slice(0,5).map(r=>'<button type="button" class="assignment-card" data-record="'+r.id+'">'+newBadge(r)+'<strong>'+esc(subjectOf(r))+'</strong><small>'+esc(refOf(r))+'</small>'+pill(statusOf(r))+'</button>').join('')+'</div>':'<div class="account-group-empty">No '+(scope==='personal'?'personal assignments':'shared division documents')+' yet.</div>')+'</section>';
+        (rows.length?'<div class="assignment-list">'+rows.slice(0,5).map(r=>'<button type="button" class="assignment-card" data-record="'+r.id+'">'+newBadge(r)+'<strong>'+esc(subjectOf(r))+'</strong><small>'+esc(refOf(r))+'</small>'+pill(statusOf(r))+'</button>').join('')+'</div>':'<div class="account-group-empty">No '+(scope==='personal'?'personal assignments':scope==='interdivision'?'inter-division documents':'shared division documents')+' yet.</div>')+'</section>';
     }).join('')+'</div>';
 }
 function emptyMarkup(deleted = false) {
@@ -392,10 +392,10 @@ function renderDocuments() {
   const deleted = state.page === 'deleted';
   const relevantIds=new Set((deleted?state.deleted:state.rows).filter(r=>inPeriod(r)&&inDepartment(r,state.department)&&inInbox(r)).map(r=>r.collection_id));
   const worksheets=state.collections.filter(c=>relevantIds.has(c.id));
-  const title = deleted ? 'Deleted Documents' : state.inboxScope==='personal' ? 'My Assignments' : state.inboxScope==='department' ? 'Division Inbox' : state.department==='__unassigned__' ? 'Unassigned documents' : state.department ? state.department+' documents' : editor() ? 'Document Register' : 'Assigned documents';
-  const actionsMarkup = deleted ? '' : editor() ?
+  const title = deleted ? 'Deleted Documents' : state.inboxScope==='personal' ? 'My Assignments' : state.inboxScope==='department' ? 'Division Inbox' : state.inboxScope==='interdivision' ? 'Inter-Division Routing' : state.department==='__unassigned__' ? 'Unassigned documents' : state.department ? state.department+' documents' : editor() ? 'Document Register' : 'Assigned documents';
+  const actionsMarkup = yearFilter()+dateFilter()+(deleted ? '' : editor() ?
     button('New document', 'new', '', 'plus') + button('Import file', 'import', 'primary', 'upload') :
-    button('Refresh', 'refresh', '', 'refresh');
+    button('Refresh', 'refresh', '', 'refresh'));
   $('content').innerHTML = pageHeading(title, deleted ? 'Restore documents, or permanently delete them with administrator access.' :
     state.department ? departmentName(state.department) : 'Review, route, and track correspondence across the regional office.', actionsMarkup) +
     (!deleted ? statsMarkup() : '') + '<section class="card workspace-panel records-panel">' +
@@ -406,7 +406,7 @@ function renderDocuments() {
     ((deleted ? state.deleted : state.rows).length ? '<div class="filters"><label class="search">' + icon('search') +
       '<input id="search" type="search" aria-label="Search all columns" placeholder="Search reference, subject, or any detail…" value="' + esc(state.query) + '"></label>' +
       '<select id="collectionFilter" aria-label="Filter worksheet">' + opts([['', 'All worksheets'], ...worksheets.map(c => [c.id, c.name])], state.collection) + '</select>' +
-      yearFilter()+dateFilter()+'<select id="statusFilter" aria-label="Filter status">' + opts([['', 'All statuses'], ...statuses, ['__other__','Other statuses']], state.status) +
+      '<select id="statusFilter" aria-label="Filter status">' + opts([['', 'All statuses'], ...statuses, ['__other__','Other statuses']], state.status) +
       '</select><div class="tools filter-actions">' + button('Refresh', 'refresh', '', 'refresh') + button('Clear', 'clear', 'link') + '</div></div>' +
       '<div id="selectionBar"></div><div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable tracking matrix"><table id="matrix"><thead id="matrixHead"></thead><tbody id="rows"></tbody></table></div>' +
       '<div class="table-foot"><span id="rowCount"></span><span>Scroll horizontally to view all columns</span></div>' : emptyMarkup(deleted)) + '</section>';
@@ -798,6 +798,12 @@ function fieldKind(column, mappings) {
   if (['MOV 1','MOV 2'].includes(column)) return 'evidence';
   return Object.keys(mappings).find(key=>mappings[key]===column) || (/date|deadline/i.test(column)?'hard':'text');
 }
+function routingReceiptMarkup(record) {
+  if (!record.routing_receipts?.length) return '';
+  const rows=record.routing_receipts.flatMap(receipt=>receipt.scope==='division'&&receipt.members?.length?
+    receipt.members.map(member=>({...receipt,recipient:'Division inbox · '+member.name,at:member.at})): [receipt]);
+  return '<section class="routing-receipts"><h3>Recipient acknowledgements</h3><p>Named recipients acknowledge individually. One member acknowledges for a division inbox; additional members can acknowledge inter-division documents.</p><div class="receipt-table-wrap"><table><thead><tr><th>Division</th><th>Recipient</th><th>Acknowledgement</th><th>Date &amp; time</th></tr></thead><tbody>'+rows.map(row=>'<tr><td>'+esc(row.division)+'</td><td>'+esc(row.recipient)+'</td><td><span class="receipt-state '+(row.at?'received':'waiting')+'">'+(row.at?'Acknowledged':'Awaiting acknowledgement')+'</span></td><td>'+esc(row.at?formatDate(row.at):'—')+'</td></tr>').join('')+'</tbody></table></div></section>';
+}
 function renderRecord(tab = 'details') {
   const r = state.record;
   const deleted = Boolean(r.deleted_at);
@@ -831,7 +837,7 @@ function renderRecord(tab = 'details') {
     '<li><strong>' + esc(e.message) + '</strong><small>' + esc(e.actor) + ' · ' + esc(formatDate(e.at)) + '</small></li>').join('') + '</ol>';
   const documentActions = '<div class="document-actions" data-menu-label="Document actions" data-menu-style="lines">'+
     (editor() && !deleted && state.editing ? button('Delete', 'delete', 'danger', 'trash') : '') +
-    (state.user.role==='staff' && !deleted && r.is_new ?
+    (!deleted && (r.can_acknowledge ?? (state.user.role==='staff' && r.is_new)) ?
       button('Acknowledge document', 'acknowledge', 'primary', 'check') : '') +
     button('Print slip', 'printslip', '', 'print') +
     '<a class="btn" href="/api/docx/' + r.id + '">' + icon('download') + 'Download</a>' +
@@ -842,7 +848,7 @@ function renderRecord(tab = 'details') {
     '<div class="doc-tabs" role="tablist">' + tabs.map(([key, label]) =>
       '<button type="button" role="tab" aria-selected="' + (tab === key) + '" class="doc-tab ' + (tab === key ? 'active' : '') +
       '" data-tab="' + key + '">' + label + (key === 'files' ? ' (' + r.files.length + ')' : '') + '</button>').join('') + '</div>' +
-    (tab === 'details' ? fields + sourceRecordInfo(r) + attachmentSummary(r) : tab === 'files' ? files : history),
+    (tab === 'details' ? fields + routingReceiptMarkup(r) + sourceRecordInfo(r) + attachmentSummary(r) : tab === 'files' ? files : history),
     (state.editing?'':documentActions)+
     (writable.size && tab === 'details' ? button('Cancel edit', 'canceledit') + '<button class="btn primary" form="recordForm">Save changes</button>' : ''),'document');
   $('dialog').dataset.size=state.editing?'document-edit':'document-view';
@@ -1255,7 +1261,7 @@ function guide() {
     '<div class="help"><ol><li><strong>ORD logs in and imports a file.</strong> Choose the existing Excel matrix or incoming document. Check the preview and confirm the import.</li>' +
     '<li><strong>Start from an email or file.</strong> New document &gt; Import email or file fills available details from a saved EML/MSG, PDF, Word document, Excel/CSV or another source. Review the subject and routing before registering. Emails retain their message and attachments; Excel/CSV lets you choose one source row.</li>' +
     '<li><strong>Review and route.</strong> In Document Register, choose View to read a record or Edit to update it. Check its subject and reference number, add each division, select one or more personnel or leave personnel blank for its shared inbox, choose the requested action, then save. Expand Divisions to view each division’s documents.</li>' +
-    '<li><strong>The division acts.</strong> Staff see My Assignments and the shared Division Inbox separately. Personal assignments are visible only to the selected personnel, administrators, ORD and records officers. Use Acknowledge document to remove New. One member acknowledges for the shared division inbox; personal assignments require the assigned account. Opening a document does not acknowledge it. Record Action Taken and attach MOVs as needed.</li>' +
+    '<li><strong>The division acts.</strong> Staff see My Assignments, Division Inbox and Inter-Division Routing separately. Inter-Division Routing contains only accessible documents assigned to multiple divisions. Personal assignments are visible only to the selected personnel, administrators, ORD and records officers. Use Acknowledge document to remove New. One member acknowledges for the shared division inbox; personal assignments require each assigned account. Additional members can acknowledge inter-division documents individually; administrators, ORD and records officers can review the named receipts in View document. Opening a document does not acknowledge it. Record Action Taken and attach MOVs as needed.</li>' +
     '<li><strong>Dashboard and accounts.</strong> Division Summary opens each division’s documents. Choose a year or Date on the dashboard or register to filter counts and documents. Date uses Hard Copy Routed, or the registration date when blank. Use the three-dot menus for document, worksheet, account and list actions. The six cards filter saved statuses. For Comment reveals a comments/recommendations field; saved comments and their authors remain in history. Signatures remain on paper; the officer updates the status after signing. Account Management groups current and archived accounts by division, with search and division filtering.</li><li><strong>Change password.</strong> In Settings, enter your current password, generated recovery code, new password and confirmation. Save the replacement code displayed after success. If you lost your code, request a replacement from the administrator. Other sessions for your account will end.</li>' +
     '<li><strong>Update and print.</strong> Save the status. Print slip automatically opens the browser print dialog using the supplied Word template. Use Select documents and click rows to print different documents on a shared NCSC routing sheet. For multiple documents or multiple recipients of one subject, review/edit the print-only subject and each routing row’s date/time, then choose Print shared slip. Saved records and references stay unchanged. The host needs Microsoft Word or LibreOffice.</li>' +
     '<li><strong>Delete and restore.</strong> Records officers can move individual or selected documents to Deleted Documents. Restore returns them with their files and history. Use Select documents and Select all shown in Deleted Documents to restore a batch. Only administrators can delete permanently; a confirmation is required. Imported Files also supports Select files and Select all; deleting a source moves its active rows to Deleted Documents.</li>' +

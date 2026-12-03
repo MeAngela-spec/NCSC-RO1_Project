@@ -148,6 +148,9 @@ def init():
             CREATE TABLE IF NOT EXISTS department_acknowledgements(record_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
                 department TEXT NOT NULL, routing_revision INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), at TEXT NOT NULL,
                 PRIMARY KEY(record_id,department,routing_revision));
+            CREATE TABLE IF NOT EXISTS division_member_acknowledgements(record_id TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+                department TEXT NOT NULL, routing_revision INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), at TEXT NOT NULL,
+                PRIMARY KEY(record_id,department,routing_revision,user_id));
         """)
         # Retain prior acknowledgements when upgrading from per-person shared receipts.
         if not c.execute("SELECT 1 FROM app_metadata WHERE key='shared_acknowledgements_v1'").fetchone():
@@ -156,6 +159,12 @@ def init():
                 FROM acknowledgements a JOIN users u ON u.id=a.user_id JOIN records r ON r.id=a.record_id
                 WHERE r.assigned_user_id IS NULL ORDER BY a.at""")
             c.execute("INSERT INTO app_metadata VALUES('shared_acknowledgements_v1',?)", (now(),))
+        if not c.execute("SELECT 1 FROM app_metadata WHERE key='personal_shared_receipts_v1'").fetchone():
+            c.execute("""INSERT OR IGNORE INTO acknowledgements
+                SELECT record_id,user_id,routing_revision,at FROM department_acknowledgements""")
+            c.execute("""INSERT OR IGNORE INTO division_member_acknowledgements
+                SELECT record_id,department,routing_revision,user_id,at FROM department_acknowledgements""")
+            c.execute("INSERT INTO app_metadata VALUES('personal_shared_receipts_v1',?)", (now(),))
         for code,name in DEPARTMENTS.items():
             c.execute("INSERT OR IGNORE INTO departments VALUES(?,?,?)", (code,name,now()))
         for row in c.execute("SELECT DISTINCT department FROM users WHERE deleted_at IS NULL").fetchall():
@@ -582,6 +591,7 @@ def get_record(c, rid):
         for code in result["departments"]]
     result["assigned_user_ids"] = list(dict.fromkeys(uid for group in result["assignments"] for uid in group["user_ids"]))
     result["shared_divisions"] = [group["division"] for group in result["assignments"] if not group["user_ids"]]
+    result["is_inter_division"] = len({group["division"] for group in result["assignments"]}) > 1
     result["assigned_personnel"] = [dict(member) for uid in result["assigned_user_ids"]
         if (member := c.execute("SELECT id,name,username,department,active,archived_at FROM users WHERE id=?",(uid,)).fetchone())]
 
@@ -630,18 +640,63 @@ def require_department(c, code):
     return code
 
 def receipt_state(c, user, record):
+    personal = c.execute("""SELECT a.at,u.name FROM acknowledgements a JOIN users u ON u.id=a.user_id
+        WHERE a.record_id=? AND a.user_id=? AND a.routing_revision=?""",
+        (record["id"],user["id"],record["routing_revision"])).fetchone()
+    eligible = may_edit(user) and (user["id"] in record["assigned_user_ids"] or user["department"].upper() in record["shared_divisions"])
     if user["department"].upper() in record.get("shared_divisions", record["departments"] if record["assigned_user_id"] is None else []):
+        personal = c.execute("""SELECT a.at,u.name FROM division_member_acknowledgements a JOIN users u ON u.id=a.user_id
+            WHERE a.record_id=? AND a.user_id=? AND a.routing_revision=? AND a.department=?""",
+            (record["id"],user["id"],record["routing_revision"],user["department"].upper())).fetchone()
         ack = c.execute("""SELECT a.at,u.name FROM department_acknowledgements a JOIN users u ON u.id=a.user_id
             WHERE a.record_id=? AND a.department=? AND a.routing_revision=?""",
             (record["id"],user["department"].upper(),record["routing_revision"])).fetchone()
     else:
-        ack = c.execute("""SELECT a.at,u.name FROM acknowledgements a JOIN users u ON u.id=a.user_id
-            WHERE a.record_id=? AND a.user_id=? AND a.routing_revision=?""",
-            (record["id"],user["id"],record["routing_revision"])).fetchone()
+        ack = personal
     record["acknowledged_at"] = ack["at"] if ack else None
     record["acknowledged_by"] = ack["name"] if ack else None
-    record["is_new"] = user["role"] == "staff" and not record["deleted_at"] and not ack
+    record["personally_acknowledged_at"] = personal["at"] if personal else None
+    record["can_acknowledge"] = eligible and not record["deleted_at"] and not personal and (record["is_inter_division"] or not ack)
+    record["is_new"] = user["role"] == "staff" and eligible and not record["deleted_at"] and not ack
     return record
+
+def routing_receipts(c, record):
+    """Current routing-revision receipts for authorized overseeing accounts."""
+    people = {row["user_id"]:dict(row) for row in c.execute("""SELECT a.user_id,u.name,a.at
+        FROM acknowledgements a JOIN users u ON u.id=a.user_id
+        WHERE a.record_id=? AND a.routing_revision=? ORDER BY a.at,a.user_id""",
+        (record["id"],record["routing_revision"]))}
+    shared = {row["department"]:dict(row) for row in c.execute("""SELECT a.department,a.user_id,u.name,a.at
+        FROM department_acknowledgements a JOIN users u ON u.id=a.user_id
+        WHERE a.record_id=? AND a.routing_revision=?""", (record["id"],record["routing_revision"]))}
+    members = {person["id"]:person for person in record["assigned_personnel"]}
+    result = []
+    for group in record["assignments"]:
+        division = group["division"]
+        if group["user_ids"]:
+            for uid in group["user_ids"]:
+                person = members.get(uid)
+                receipt = people.get(uid)
+                result.append({"division":division,"recipient":person["name"] if person else "Former personnel",
+                    "user_id":uid,"scope":"individual","at":receipt["at"] if receipt else None,
+                    "acknowledged_by":receipt["name"] if receipt else None})
+        else:
+            receipt = shared.get(division)
+            # Include each member who acknowledged, not just the first person
+            # whose receipt cleared the division-wide New badge.
+            division_members = []
+            # Store the division at acknowledgement time so later staff transfers
+            # cannot move an old receipt into a different division's progress.
+            for row in c.execute("""SELECT a.user_id,u.name,a.at FROM division_member_acknowledgements a
+                JOIN users u ON u.id=a.user_id WHERE a.record_id=? AND a.routing_revision=?
+                AND a.department=? ORDER BY a.at,a.user_id""", (record["id"],record["routing_revision"],division)):
+                division_members.append(dict(row))
+            if receipt and not any(p["user_id"] == receipt["user_id"] for p in division_members):
+                division_members.insert(0,{key:receipt[key] for key in ("user_id","name","at")})
+            result.append({"division":division,"recipient":"Division inbox","user_id":None,"scope":"division",
+                "at":receipt["at"] if receipt else None,"acknowledged_by":receipt["name"] if receipt else None,
+                "members":division_members})
+    return result
 
 def assigned_departments(value, catalog):
     result = []
@@ -1146,6 +1201,8 @@ class Handler(BaseHTTPRequestHandler):
                 r["events"] = [dict(x) for x in c.execute("SELECT * FROM events WHERE record_id=? ORDER BY id", (r["id"],))]
                 if not can_oversee(user):
                     r["files"] = [f for f in r["files"] if f["kind"] != "Original import"]
+                else:
+                    r["routing_receipts"] = routing_receipts(c, r)
                 self.respond(200, receipt_state(c,user,r))
             elif path.startswith("/api/file-preview/"):
                 file = authorized_file(c, user, path.split("/")[-1])
@@ -1359,20 +1416,27 @@ class Handler(BaseHTTPRequestHandler):
         with self.write_transaction() as c:
             if path == "/api/acknowledge":
                 r = get_record(c,body["id"])
-                if not department_access(user,r):
+                if not may_edit(user) or not (user["id"] in r["assigned_user_ids"] or user["department"].upper() in r["shared_divisions"]):
                     raise PermissionError('This document is not assigned to your account or division inbox.')
                 if r["deleted_at"] or body.get("version") != r["version"]:
                     self.respond(409,{"error":"This document changed. Reopen it before acknowledging."})
                     return
                 department = user["department"].upper()
                 shared = department in r["shared_divisions"]
+                timestamp = now()
+                personal_added = c.execute("INSERT OR IGNORE INTO acknowledgements VALUES(?,?,?,?)",
+                    (r["id"],user["id"],r["routing_revision"],timestamp)).rowcount
                 if shared:
+                    member_added = c.execute("INSERT OR IGNORE INTO division_member_acknowledgements VALUES(?,?,?,?,?)",
+                        (r["id"],department,r["routing_revision"],user["id"],timestamp)).rowcount
                     added = c.execute("INSERT OR IGNORE INTO department_acknowledgements VALUES(?,?,?,?,?)",
-                        (r["id"],department,r["routing_revision"],user["id"],now())).rowcount
+                        (r["id"],department,r["routing_revision"],user["id"],timestamp)).rowcount
                 else:
-                    added = c.execute("INSERT OR IGNORE INTO acknowledgements VALUES(?,?,?,?)",(r["id"],user["id"],r["routing_revision"],now())).rowcount
+                    added = personal_added
                 if added:
                     event(c,r["id"],user,"Document acknowledged" + (" for " + department if shared else ""))
+                elif shared and member_added and r["is_inter_division"]:
+                    event(c,r["id"],user,"Individual acknowledgement recorded (" + department + ")")
                 self.respond(200,{"ok":True})
             elif path == "/api/departments":
                 if user["role"] != "admin":

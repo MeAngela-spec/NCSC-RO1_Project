@@ -452,6 +452,110 @@ class DepartmentAndBatchTests(unittest.TestCase):
         self.assertTrue(peer.request('/api/record/'+rid)['is_new'])
         self.assertTrue(afs.request('/api/record/'+rid)['is_new'])
 
+    def test_inter_division_receipts_track_every_named_recipient(self):
+        self.admin.request('/api/users',{'username':'fixture.receipt.peer','name':'Fictional second recipient',
+            'department':'OPS','role':'staff','password':'fixture-password-123'})
+        users={u['username']:u for u in self.admin.request('/api/users')}
+        groups=[{'division':'OPS','user_ids':[self.users['fixture.ops']['id'],users['fixture.receipt.peer']['id']]},
+                {'division':'AFS','user_ids':[self.users['fixture.afs']['id']]}]
+        rid=self.admin.request('/api/new',{'cells':{'Subject':'Fictional named inter-division routing'},'assignments':groups})['id']
+        row=self.record(rid)
+        self.assertTrue(row['is_inter_division'])
+        self.assertFalse(row['can_acknowledge'])
+        self.assertEqual(len(row['routing_receipts']),3)
+        self.assertTrue(all(r['at'] is None for r in row['routing_receipts']))
+        self.admin.request('/api/acknowledge',{'id':rid,'version':row['version']},expected=403)
+        ops=self.client('fixture.ops');peer=self.client('fixture.receipt.peer');afs=self.client('fixture.afs')
+        self.assertNotIn('routing_receipts',ops.request('/api/record/'+rid))
+        ops.request('/api/acknowledge',{'id':rid,'version':row['version']-1},expected=409)
+        ops.request('/api/acknowledge',{'id':rid,'version':row['version']})
+        ops.request('/api/acknowledge',{'id':rid,'version':row['version']})
+        self.assertFalse(ops.request('/api/record/'+rid)['can_acknowledge'])
+        self.assertTrue(peer.request('/api/record/'+rid)['can_acknowledge'])
+        self.assertTrue(peer.request('/api/record/'+rid)['is_new'])
+        receipts={r['user_id']:r for r in self.record(rid)['routing_receipts']}
+        self.assertTrue(receipts[self.users['fixture.ops']['id']]['at'])
+        self.assertIsNone(receipts[users['fixture.receipt.peer']['id']]['at'])
+        self.assertIsNone(receipts[self.users['fixture.afs']['id']]['at'])
+        peer.request('/api/acknowledge',{'id':rid,'version':row['version']})
+        afs.request('/api/acknowledge',{'id':rid,'version':row['version']})
+        current=self.record(rid)
+        self.assertTrue(all(r['at'] for r in current['routing_receipts']))
+        self.assertEqual(sum(e['message']=='Document acknowledged' for e in current['events']),3)
+        self.assertTrue(self.client('fixture.records').request('/api/record/'+rid)['routing_receipts'])
+        # A new routing revision starts a fresh receipt list; historical events remain.
+        self.admin.request('/api/save',{'id':rid,'version':current['version'],
+            'cells':{**current['cells'],'Requested Actions':'5 - Comment/Recommendation'},'assignments':groups})
+        self.assertTrue(all(r['at'] is None for r in self.record(rid)['routing_receipts']))
+        self.assertTrue(ops.request('/api/record/'+rid)['is_new'])
+
+    def test_shared_inter_division_members_keep_individual_receipts(self):
+        self.admin.request('/api/users',{'username':'fixture.shared.second','name':'Fictional shared second member',
+            'department':'OPS','role':'staff','password':'fixture-password-123'})
+        rid=self.admin.request('/api/new',{'cells':{'Subject':'Fictional shared inter-division routing','Assigned to':'OPS / AFS'}})['id']
+        row=self.record(rid);ops=self.client('fixture.ops');peer=self.client('fixture.shared.second')
+        ops.request('/api/acknowledge',{'id':rid,'version':row['version']})
+        after=peer.request('/api/record/'+rid)
+        self.assertFalse(after['is_new'])  # One receipt still clears New for the division.
+        self.assertTrue(after['can_acknowledge'])  # Additional members can record their own.
+        peer.request('/api/acknowledge',{'id':rid,'version':row['version']})
+        peer.request('/api/acknowledge',{'id':rid,'version':row['version']})
+        self.assertFalse(peer.request('/api/record/'+rid)['can_acknowledge'])
+        receipts={r['division']:r for r in self.record(rid)['routing_receipts']}
+        self.assertEqual({r['name'] for r in receipts['OPS']['members']},
+                         {'fixture.ops','Fictional shared second member'})
+        self.assertIsNone(receipts['AFS']['at'])
+        self.assertTrue(self.client('fixture.afs').request('/api/record/'+rid)['is_new'])
+        viewer=self.client('fixture.review')
+        self.assertFalse(viewer.request('/api/record/'+rid)['can_acknowledge'])
+        viewer.request('/api/acknowledge',{'id':rid,'version':row['version']},expected=403)
+        # Upgrade an older division receipt without asking its author to acknowledge again.
+        with self.app.connect() as c:
+            c.execute('DELETE FROM acknowledgements WHERE record_id=? AND user_id=?',(rid,self.users['fixture.ops']['id']))
+            c.execute('DELETE FROM division_member_acknowledgements WHERE record_id=? AND user_id=?',(rid,self.users['fixture.ops']['id']))
+            c.execute("DELETE FROM app_metadata WHERE key='personal_shared_receipts_v1'")
+        self.app.init();self.app.init()
+        self.assertTrue(ops.request('/api/record/'+rid)['personally_acknowledged_at'])
+        self.assertFalse(ops.request('/api/record/'+rid)['can_acknowledge'])
+        # A later transfer must not move the member's old receipt to AFS.
+        target=next(u for u in self.admin.request('/api/users') if u['username']=='fixture.shared.second')
+        self.admin.request('/api/account-update',{**target,'department':'AFS'})
+        peer=self.client('fixture.shared.second')
+        receipts={r['division']:r for r in self.record(rid)['routing_receipts']}
+        self.assertEqual({r['name'] for r in receipts['OPS']['members']},
+                         {'fixture.ops','Fictional shared second member'})
+        self.assertEqual(receipts['AFS']['members'],[])
+        self.assertTrue(peer.request('/api/record/'+rid)['can_acknowledge'])
+        peer.request('/api/acknowledge',{'id':rid,'version':row['version']})
+        receipts={r['division']:r for r in self.record(rid)['routing_receipts']}
+        self.assertEqual([r['name'] for r in receipts['AFS']['members']],['Fictional shared second member'])
+
+    def test_excel_export_keeps_letterhead_and_continuous_columns(self):
+        from openpyxl import load_workbook
+        from zipfile import ZipFile
+        from xml.etree import ElementTree as ET
+        subject='Fictional full-width memorandum subject '*6
+        rid=self.admin.request('/api/new',{'cells':{'Subject':subject,'Assigned to':'OPS / AFS',
+            'Requested Actions':'Please review the complete memorandum','Action Taken':'Under review'}})['id']
+        raw=self.admin.request('/api/export',{'ids':[rid],'format':'xlsx'})
+        sheet=load_workbook(io.BytesIO(raw)).active
+        self.assertEqual(sheet.freeze_panes,'A9')
+        self.assertIn('NATIONAL COMMISSION OF SENIOR CITIZENS',sheet['B2'].value)
+        self.assertTrue(all(r.max_row<=6 for r in sheet.merged_cells.ranges))
+        headings={cell.value:cell.column for cell in sheet[8]}
+        self.assertEqual(sheet.cell(9,headings['Subject']).value,subject)
+        self.assertEqual(sheet.cell(9,headings['Assigned to']).value,'OPS / AFS')
+        self.assertTrue(sheet.cell(9,headings['Subject']).alignment.wrap_text)
+        self.assertEqual(sheet.auto_filter.ref.split(':')[0],'A8')
+        with ZipFile(io.BytesIO(raw)) as archive:
+            xml=ET.fromstring(archive.read('xl/worksheets/sheet1.xml'))
+            ns={'s':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+            pane=xml.find('s:sheetViews/s:sheetView/s:pane',ns)
+            self.assertNotIn('xSplit',pane.attrib)
+            self.assertEqual(pane.attrib['ySplit'],'8')
+            self.assertEqual(pane.attrib['activePane'],'bottomLeft')
+            self.assertTrue(any(name.startswith('xl/media/') for name in archive.namelist()))
+
     def test_centered_slips_use_action_taken_and_preserve_official_assets(self):
         from zipfile import ZipFile
         from lxml import etree

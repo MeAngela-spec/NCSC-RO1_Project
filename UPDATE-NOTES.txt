@@ -1,3 +1,27 @@
+4 DECEMBER 2026 - 0.4.0 - INTER-DIVISION ROUTING AND CONTINUOUS EXCEL EXPORT
+
+The approved Floating Sections sidebar retains its design with rounded outer
+right corners. Year, Date, New document and Import file are directly available
+in the heading toolbar, in that order, with responsive wrapping on smaller screens.
+
+Excel reports retain the official NCSC letterhead and unmerged, wrapped data
+rows. Row-only freezing replaces the column split that cut across the merged
+letterhead when scrolling horizontally; the column headings remain pinned.
+
+Staff now have Inter-Division Routing alongside My Assignments and Division Inbox.
+It shows only documents already accessible to them that involve multiple divisions.
+Private assignments retain the same restrictions. Authorized overseeing accounts
+can see Recipient acknowledgements in View document: each named recipient's
+pending/acknowledged state, name and date/time. A shared division still needs one
+receipt to clear New, while other members can also acknowledge inter-division
+documents individually. Existing first shared receipts are retained on upgrade.
+Re-routing starts a new acknowledgement revision without removing activity history.
+
+Application and Windows installer version are 0.4.0. The protected login and
+original routing-slip template are unchanged. Office databases are not included.
+
+--- PREVIOUS UPDATES ---
+
 3 DECEMBER 2026 - 0.3.5 - FLOATING SECTIONS SIDEBAR AND LIGHT FOLDERS
 
 The selected Draft 04 is implemented with centered official NCSC branding,

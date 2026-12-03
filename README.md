@@ -13,12 +13,14 @@ The separate login design and official print templates are preserved.
 Desktop workspaces keep headings, summaries and filters visible while the lower
 record/source/account list scrolls. Back restores the previous workspace view,
 including its division and filters. Import remains available in the top toolbar.
-Three-dot menus group document, worksheet, account and toolbar actions. The Date
-picker filters by Hard Copy Routed (registration date when blank), combines with
+New document and Import file stay directly beside Year and Date in the upper-right
+toolbar, in that order. Three-dot menus group secondary document, worksheet,
+account and list actions. The Date picker filters by Hard Copy Routed (registration date when blank), combines with
 Year, and applies to document counts and filtered print/export results.
 Context menus include consistent icons and separate destructive actions. The
 sidebar uses the approved Floating Sections layout: centered official NCSC
 branding, glass navigation groups and a compact profile card above Log out.
+Its outer right corners are rounded without changing the approved sidebar design.
 Desktop branding spans the full sidebar height; the main title stays above the
 workspace. Long navigation lists scroll independently, including on short screens.
 Logout confirmation and role-specific navigation remain in place.
@@ -44,7 +46,14 @@ and Cancel edit remain directly available.
 - Individual staff logins, personal/shared document access and grouped accounts.
 - Persistent division registration and permanent archived-login removal that
   preserves audit history and keeps private assignments restricted.
-- Separate staff inbox reports, division-level shared acknowledgements and private-assignment acknowledgements.
+- Separate staff inbox reports: My Assignments, Division Inbox and Inter-Division
+  Routing. The latter includes only accessible documents assigned to multiple
+  divisions; private assignments remain private.
+- Overseeing accounts can review Recipient acknowledgements in View document,
+  including each selected person’s pending/acknowledged state and timestamp.
+  Shared inboxes retain one acknowledgement to clear the division’s New badge;
+  additional members can record their own named receipt on inter-division documents.
+  Re-routing resets current acknowledgement progress and preserves activity history.
 - Year filters on dashboard/register/deleted documents, with retained review comments and attributed history.
 - Drag-and-drop source import and multiple supporting-file uploads.
 - Centered 10 pt routing entries, Action Taken remarks, and bounded preview/print caches.
@@ -54,6 +63,8 @@ and Cancel edit remain directly available.
   filtered by the selected division and validated by the host.
 - Adaptive Excel / CSV and document imports, including saved email intake.
 - Document viewing, editing, routing, requested actions, status and MOV files.
+- Excel reports keep the official NCSC letterhead above a continuous table. Only
+  rows are frozen so horizontal scrolling does not split the merged letterhead.
 - Excel / Word / PDF reports, readable print matrices and original-template slips,
   including print-only text editing before printing a shared multi-document slip.
 - Bulk source selection/deletion, filtered Select all, batch restoration and

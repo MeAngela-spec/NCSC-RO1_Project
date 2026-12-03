@@ -95,7 +95,12 @@ def excel_report(records, title, logo):
             width = widths.get(heading, 32)
             lines = max(lines, sum(max(1, math.ceil(len(line)/max(10, width-3))) for line in value.splitlines()))
         sheet.row_dimensions[index].height = min(409, max(44, lines*15+8))
-    sheet.freeze_panes = "D9"
+    # Freeze the letterhead/table headings only. A vertical split through merged
+    # letterhead cells cuts their text when the data columns are scrolled.
+    sheet.freeze_panes = "A9"
+    sheet.sheet_view.topLeftCell = "A1"
+    sheet.sheet_view.selection[-1].activeCell = "A9"
+    sheet.sheet_view.selection[-1].sqref = "A9"
     sheet.auto_filter.ref = f"A8:{get_column_letter(last)}{max(8, sheet.max_row)}"
     sheet.print_title_rows = "1:8"
     sheet.print_options.horizontalCentered = True

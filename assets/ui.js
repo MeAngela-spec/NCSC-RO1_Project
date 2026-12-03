@@ -244,7 +244,8 @@
   }
   function actionMenu(group) {
     if(menus.has(group))return;
-    const items=[...group.children].filter(el=>el.matches('button,a.btn[href]')).sort((a,b)=>Number(a.classList.contains('danger'))-Number(b.classList.contains('danger')));
+    const items=[...group.children].filter(el=>el.matches('button,a.btn[href]')&&
+      !(group.closest('.page-heading')&&['new','import'].includes(el.dataset.action))).sort((a,b)=>Number(a.classList.contains('danger'))-Number(b.classList.contains('danger')));
     if(!items.length||items.length<2&&!group.matches('.row-actions,.account-actions'))return;
     const row=group.closest('tr'),source=group.closest('.source-card'),card=group.closest('.card');
     const label=group.dataset.menuLabel || (group.matches('.row-actions')?'Document actions: '+(row.querySelector('.ref')?.textContent||row.querySelector('.document-subject')?.textContent||'record'):

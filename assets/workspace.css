@@ -1347,3 +1347,36 @@
     body[data-workspace] .sidebar-bottom .logout-item { justify-self: center; min-width: 110px; }
   }
 }
+
+/* Rounded sidebar silhouette only; retain the approved Floating Sections design. */
+@media screen {
+  body[data-workspace] .sidebar { border-radius: 0 26px 26px 0; }
+  body[data-workspace] .page-heading { flex-wrap: wrap; align-items: center; }
+  body[data-workspace] .page-heading-main,
+  body[data-workspace] .dashboard-heading-main { flex: 1 1 260px; }
+  body[data-workspace] .page-heading > .tools { flex: 0 0 auto; max-width: 100%; margin-left: auto; justify-content: flex-end; }
+  body[data-workspace] .page-heading .date-filter > .ui-control { width: 144px; }
+  body[data-workspace] .routing-receipts { min-width: 0; padding: 14px; border-radius: 12px; background: linear-gradient(140deg,#f3f7ff,#fbfcff); }
+  body[data-workspace] .routing-receipts h3 { font-size: 14px; color: #203d6b; }
+  body[data-workspace] .routing-receipts > p { margin: 6px 0 12px; color: #52657f; font-size: 12px; line-height: 1.5; }
+  body[data-workspace] .receipt-table-wrap { overflow: auto; }
+  body[data-workspace] .routing-receipts table { width: 100%; border-collapse: collapse; }
+  body[data-workspace] .routing-receipts th,
+  body[data-workspace] .routing-receipts td { padding: 8px; text-align: left; font-size: 12px; white-space: normal; border-bottom: 1px solid #dfe7f3; }
+  body[data-workspace] .routing-receipts th { color: #314c73; background: #eaf1fc; }
+  body[data-workspace] .receipt-state { display: inline-block; font-size: 12px; font-weight: 600; }
+  body[data-workspace] .receipt-state.received { color: #16734c; }
+  body[data-workspace] .receipt-state.waiting { color: #80591c; }
+  @media (min-width: 1200px) {
+    body[data-workspace] .staff-inboxes { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
+  }
+  @media (min-width: 801px) and (max-width: 1199px) {
+    body[data-workspace] .staff-inboxes { grid-template-columns: minmax(0,1fr); overflow-y: auto; align-content: start; }
+    body[data-workspace] .staff-inboxes > .card { min-height: 180px; }
+    body[data-workspace] .staff-inboxes .assignment-list { max-height: 220px; flex: none; }
+  }
+  @media (max-width: 800px) {
+    body[data-workspace] .staff-inboxes { grid-template-columns: minmax(0,1fr); }
+    body[data-workspace] .sidebar { border-radius: 0 0 24px 24px; }
+  }
+}
