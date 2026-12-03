@@ -289,17 +289,16 @@ function backWorkspace() {
 }
 function render() {
   const u = state.user;
-  $('app').innerHTML = '<header class="app-header"><div class="brand"><img src="/assets/ncsc-official-logo.jpg" alt="NCSC seal">' +
-    '<div><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong></div></div>' +
-    '<div class="header-right"><div class="workspace-title"><strong>Document Routing &amp; Tracking System</strong></div><span class="department-chip">' + esc(u.department) + ' workspace</span></div></header>' +
-    '<div class="workspace"><aside class="sidebar"><div class="sidebar-navigation"><p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation">' +
+  $('app').innerHTML = '<header class="app-header"><div class="header-right"><div class="workspace-title"><strong>Document Routing &amp; Tracking System</strong></div><span class="department-chip">' + esc(u.department) + ' workspace</span></div></header>' +
+    '<div class="workspace"><aside class="sidebar"><div class="sidebar-navigation"><div class="sidebar-identity"><img src="/assets/ncsc-official-logo.jpg" alt="Official NCSC seal"><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong><span>Regional Office I</span></div>' +
+    '<p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation"><div class="nav-section nav-section-primary">' +
     navItem('dashboard', 'Dashboard', 'grid') + navItem('documents', editor() ? 'Document Register' : 'Assigned documents', 'file', state.rows.filter(inPeriod).length) +
     (u.role==='staff'?'<button class="nav-item '+(state.page==='documents'&&state.inboxScope==='personal'?'active':'')+'" data-inbox-scope="personal">'+icon('user')+'My Assignments<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'personal')).length+'</span></button><button class="nav-item '+(state.page==='documents'&&state.inboxScope==='department'?'active':'')+'" data-inbox-scope="department">'+icon('folder')+'Division Inbox<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'department')).length+'</span></button>':'')+
-    (u.role!=='staff'?'<div class="settings-menu"><button type="button" class="nav-item settings-toggle '+(state.department?'active':'')+'" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button>'+
+    '</div>' + (u.role!=='staff'?'<div class="nav-section nav-section-records"><div class="settings-menu nav-divisions"><button type="button" class="nav-item settings-toggle '+(state.department?'active':'')+'" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button>'+
     '<div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(d=>
       '<button type="button" class="nav-item '+(state.page==='documents'&&state.department===d.code?'active':'')+'" data-department="'+esc(d.code)+'" title="'+esc(d.name)+'"'+(state.page==='documents'&&state.department===d.code?' aria-current="page"':'')+'>'+icon('file')+esc(d.code)+'<span class="count">'+state.rows.filter(r=>inPeriod(r)&&r.departments?.includes(d.code)).length+'</span></button>').join('')+'</div></div>':'')+
-    (editor() ? navItem('imports', 'Imported Files', 'upload') : '') +
-    '<div class="settings-menu"><button type="button" class="nav-item settings-toggle '+(['accounts','deleted'].includes(state.page)?'active':'')+'" data-action="settings" aria-expanded="'+state.settingsOpen+'" aria-controls="settingsMenu">'+icon('settings')+'Settings<span class="nav-chevron">'+icon('chevron')+'</span></button>'+
+    (editor() ? navItem('imports', 'Imported Files', 'upload') : '') + (u.role!=='staff'?'</div>':'') +
+    '<div class="settings-menu nav-settings"><button type="button" class="nav-item settings-toggle '+(['accounts','deleted'].includes(state.page)?'active':'')+'" data-action="settings" aria-expanded="'+state.settingsOpen+'" aria-controls="settingsMenu">'+icon('settings')+'Settings<span class="nav-chevron">'+icon('chevron')+'</span></button>'+
     '<div id="settingsMenu" class="settings-items" '+(!state.settingsOpen?'hidden':'')+'>'+
     (u.role === 'admin' ? navItem('accounts', 'Account Management', 'users') : '') +
     '<button class="nav-item" data-action="password">'+icon('lock')+'Change password</button>'+

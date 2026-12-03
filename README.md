@@ -17,12 +17,15 @@ Three-dot menus group document, worksheet, account and toolbar actions. The Date
 picker filters by Hard Copy Routed (registration date when blank), combines with
 Year, and applies to document counts and filtered print/export results.
 Context menus include consistent icons and separate destructive actions. The
-sidebar account area uses a glass panel clear of the decorative band; logging
-out requires confirmation. Division Summary uses layered folder cards with
-paper details, division labels and filtered document counts. Colored folders keep their original blue, rose and indigo gradients. Papers
-stay tucked away at rest, then peek out on hover or keyboard focus with a
-gentle lift and soft highlight. Labels stay readable. Reduced-motion settings
-keep the highlight without movement. Opening a folder keeps the active filters.
+sidebar uses the approved Floating Sections layout: centered official NCSC
+branding, glass navigation groups and a compact profile card above Log out.
+Desktop branding spans the full sidebar height; the main title stays above the
+workspace. Long navigation lists scroll independently, including on short screens.
+Logout confirmation and role-specific navigation remain in place.
+Division Summary keeps soft blue, rose and indigo folders with readable dark
+labels. Papers stay hidden until hover or keyboard focus, with a gentle lift
+and highlight. Reduced-motion settings keep the highlight without movement.
+Opening a folder keeps the active filters.
 Workspace dialogs use sizes appropriate to confirmations, forms, document
 details and wide import previews. Short values no longer occupy tall empty
 boxes; text areas grow with content and keep long text scrollable. Secondary

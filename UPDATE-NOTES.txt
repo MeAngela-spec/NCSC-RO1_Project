@@ -1,3 +1,16 @@
+3 DECEMBER 2026 - 0.3.5 - FLOATING SECTIONS SIDEBAR AND LIGHT FOLDERS
+
+The selected Draft 04 is implemented with centered official NCSC branding,
+glass menu groups, a compact profile card and a separate centered Log out.
+The desktop sidebar spans the full screen height; its navigation scrolls when
+expanded lists need more room. Smaller screens retain a stacked layout.
+Existing role-specific menus, division counts, settings and logout confirmation
+are preserved. The dashboard folders now use lighter blue, rose and indigo
+colors with dark readable labels, retaining papers-on-hover and glow/lift.
+The protected login, document flows, print output and office data are unchanged.
+
+--- PREVIOUS UPDATES ---
+
 3 DECEMBER 2026 - 0.3.4 - COLORED FOLDERS WITH REVEALING PAPERS
 
 Division Summary restores the first folder palette: blue, rose and indigo.
