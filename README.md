@@ -18,8 +18,10 @@ picker filters by Hard Copy Routed (registration date when blank), combines with
 Year, and applies to document counts and filtered print/export results.
 Context menus include consistent icons and separate destructive actions. The
 sidebar account area uses a glass panel clear of the decorative band; logging
-out requires confirmation. Division cards retain their gradients with soft
-shadows, a slim side accent and circular icon highlights.
+out requires confirmation. Division Summary uses layered folder cards with
+paper details, division labels and filtered document counts. A gentle lift and
+soft highlight respond to hover and keyboard focus; reduced-motion settings
+keep the highlight without movement. Opening a folder keeps the active filters.
 Workspace dialogs use sizes appropriate to confirmations, forms, document
 details and wide import previews. Short values no longer occupy tall empty
 boxes; text areas grow with content and keep long text scrollable. Secondary

@@ -1030,3 +1030,211 @@
   body[data-workspace] dialog .doc-banner > div:not(.document-flags) { grid-column: 2; }
   body[data-workspace] dialog .doc-banner .document-flags { grid-column: 2; flex-direction: row; margin-left: 0; justify-self: start; }
 }
+
+/* Division Summary: local, layered folders. Scoped away from login and print. */
+@media screen {
+  body[data-workspace] .division-folder-grid {
+    grid-template-columns: repeat(auto-fill,minmax(180px,216px));
+    align-items: stretch;
+    gap: 16px;
+    padding: 22px;
+  }
+  body[data-workspace] .department-summary.division-folder {
+    --folder-light: #80b5ff;
+    --folder-mid: #4586e7;
+    --folder-dark: #2761bc;
+    --folder-rgb: 51,112,208;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0;
+    min-width: 0;
+    max-width: none;
+    min-height: 228px;
+    padding: 18px 14px 16px;
+    aspect-ratio: auto;
+    text-align: center;
+    border: 1px solid transparent;
+    border-radius: 18px;
+    background: linear-gradient(150deg,#f5f8fd,#fff 70%);
+    box-shadow: none;
+    transform: none;
+    transition: transform .22s ease,box-shadow .22s ease,border-color .22s ease,background .22s ease;
+  }
+  body[data-workspace] .division-folder:nth-child(3n+2) {
+    --folder-light: #e69aab;
+    --folder-mid: #bf5772;
+    --folder-dark: #933b58;
+    --folder-rgb: 174,65,94;
+  }
+  body[data-workspace] .division-folder:nth-child(3n) {
+    --folder-light: #9caee1;
+    --folder-mid: #647fc2;
+    --folder-dark: #3d5496;
+    --folder-rgb: 84,109,176;
+  }
+  body[data-workspace] .division-folder[data-department="__unassigned__"] {
+    --folder-light: #b2bccd;
+    --folder-mid: #7e8ba6;
+    --folder-dark: #55647f;
+    --folder-rgb: 100,118,149;
+  }
+  body[data-workspace] .department-summary.division-folder::before,
+  body[data-workspace] .department-summary.division-folder::after { content: none; }
+  body[data-workspace] .division-folder-art {
+    display: block;
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    width: 156px;
+    max-width: 100%;
+    height: 116px;
+    margin: 0 0 14px;
+    filter: drop-shadow(0 8px 6px rgba(var(--folder-rgb),.19));
+    transition: filter .22s ease;
+  }
+  body[data-workspace] .division-folder-back {
+    position: absolute;
+    inset: 19px 5px 3px;
+    border-radius: 9px 11px 13px 13px;
+    background: linear-gradient(130deg,var(--folder-light),var(--folder-dark));
+    box-shadow: inset 0 1px 2px #ffffff80;
+  }
+  body[data-workspace] .division-folder-back::before {
+    content: "";
+    position: absolute;
+    top: -10px;
+    left: 0;
+    width: 43%;
+    height: 17px;
+    border-radius: 8px 12px 0 0;
+    background: linear-gradient(120deg,var(--folder-light),var(--folder-mid));
+    box-shadow: inset 0 1px 1px #ffffff80;
+  }
+  body[data-workspace] .division-folder-paper {
+    position: absolute;
+    top: 4px;
+    width: 67px;
+    height: 85px;
+    border: 1px solid #e0e6f0;
+    border-radius: 5px;
+    background: linear-gradient(145deg,#fff,#f0f4fb);
+    box-shadow: 0 2px 3px #172b5020;
+    transition: transform .22s ease;
+  }
+  body[data-workspace] .division-folder-paper::before {
+    content: "";
+    position: absolute;
+    inset: 13px 10px auto;
+    height: 3px;
+    border-radius: 2px;
+    background: #ccd7e8;
+    box-shadow: 0 9px #dde5ef,0 18px #dde5ef,0 27px #e4eaf3;
+  }
+  body[data-workspace] .division-folder-paper::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    border-width: 0 0 13px 13px;
+    border-style: solid;
+    border-color: transparent transparent #e5ebf5 transparent;
+    border-radius: 0 4px 0 2px;
+  }
+  body[data-workspace] .division-folder .paper-one { left: 22px; transform: rotate(-13deg); }
+  body[data-workspace] .division-folder .paper-two { right: 16px; top: 8px; transform: rotate(11deg); }
+  body[data-workspace] .division-folder-front {
+    position: absolute;
+    inset: 42px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 20px 14px 12px;
+    border: 1px solid #ffffff66;
+    border-radius: 8px 12px 13px 13px;
+    background: linear-gradient(155deg,var(--folder-light) 0%,var(--folder-mid) 52%,var(--folder-dark));
+    box-shadow: inset 0 1px 2px #ffffffb3,inset 0 -3px 6px #1732611a,0 2px 3px #17326118;
+  }
+  body[data-workspace] .division-folder-front::before {
+    content: "";
+    position: absolute;
+    top: -8px;
+    left: -1px;
+    width: 54%;
+    height: 15px;
+    background: linear-gradient(150deg,var(--folder-light),var(--folder-mid));
+    border-radius: 11px 14px 0 0;
+    border-top: 1px solid #ffffff88;
+    transform: skewX(-22deg);
+    transform-origin: bottom left;
+  }
+  body[data-workspace] .division-folder-code {
+    position: relative;
+    min-width: 0;
+    max-width: calc(100% - 28px);
+    color: #fff;
+    text-shadow: 0 1px 3px #16336445;
+    font-size: 22px;
+    font-weight: 750;
+    letter-spacing: .025em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body[data-workspace] .division-folder[data-department="__unassigned__"] .division-folder-code { font-size: 15px; }
+  body[data-workspace] .division-folder-open {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 23px;
+    height: 23px;
+    border: 1px solid #ffffff45;
+    border-radius: 50%;
+    color: #fff;
+    background: #ffffff18;
+  }
+  body[data-workspace] .division-folder-open svg { width: 14px; height: 14px; }
+  body[data-workspace] .division-folder .department-summary-copy { flex: none; width: 100%; }
+  body[data-workspace] .division-folder .department-summary-copy strong { color: #1e3559; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+  body[data-workspace] .division-folder .department-summary-copy small { color: #66758b; font-size: 12px; line-height: 1.45; margin-top: 3px; }
+  body[data-workspace] .division-folder-count { margin-top: auto; padding-top: 8px; color: #455975; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  body[data-workspace] .department-summary.division-folder:focus-visible {
+    outline: 3px solid #3765b8;
+    outline-offset: 3px;
+    border-color: rgba(var(--folder-rgb),.22);
+    background: linear-gradient(145deg,rgba(var(--folder-rgb),.09),#fff 80%);
+    box-shadow: 0 9px 22px rgba(var(--folder-rgb),.13),inset 0 1px #fff;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body[data-workspace] .department-summary.division-folder:hover {
+      transform: translateY(-4px);
+      border-color: rgba(var(--folder-rgb),.18);
+      background: linear-gradient(145deg,rgba(var(--folder-rgb),.09),#fff 80%);
+      box-shadow: 0 10px 24px rgba(var(--folder-rgb),.13),inset 0 1px #fff;
+    }
+    body[data-workspace] .division-folder:hover .division-folder-art { filter: drop-shadow(0 9px 9px rgba(var(--folder-rgb),.27)) brightness(1.04); }
+    body[data-workspace] .division-folder:hover .paper-one { transform: translateY(-2px) rotate(-16deg); }
+    body[data-workspace] .division-folder:hover .paper-two { transform: translateY(-2px) rotate(14deg); }
+  }
+  @media (max-width: 800px) {
+    body[data-workspace] .division-folder-grid { grid-template-columns: repeat(auto-fill,minmax(156px,1fr)); gap: 12px; padding: 18px; }
+  }
+  @media (max-width: 380px) {
+    body[data-workspace] .division-folder-grid { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 14px; gap: 10px; }
+    body[data-workspace] .department-summary.division-folder { padding: 15px 9px 13px; min-height: 216px; }
+    body[data-workspace] .division-folder-art { height: 104px; }
+    body[data-workspace] .division-folder-code { font-size: 18px; }
+    body[data-workspace] .division-folder-front { padding-left: 10px; padding-right: 10px; }
+    body[data-workspace] .division-folder-paper { width: 56px; }
+    body[data-workspace] .division-folder .paper-one { left: 12px; }
+    body[data-workspace] .division-folder .paper-two { right: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    body[data-workspace] .department-summary.division-folder:hover,
+    body[data-workspace] .division-folder:hover .division-folder-paper { transform: none; }
+    body[data-workspace] .division-folder:hover .paper-one { transform: rotate(-13deg); }
+    body[data-workspace] .division-folder:hover .paper-two { transform: rotate(11deg); }
+  }
+}

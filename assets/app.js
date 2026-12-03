@@ -347,8 +347,9 @@ function renderDashboard() {
     yearFilter()+dateFilter()+(editor() ? button('New document', 'new', '', 'plus') + button('Import file', 'import', 'primary', 'upload') : button('Refresh', 'refresh', '', 'refresh'))) +
     statsMarkup() + '<section class="card workspace-panel department-panel"><div class="card-head"><div><h2>Division Summary</h2><small>Open a division to view its documents.</small></div>' +
     button('View register', 'register', 'link') + '</div>' +
-    '<div class="department-summary-grid">'+summaries.map(d=>'<button type="button" class="department-summary" data-department="'+esc(d.code)+'" aria-label="'+esc(d.code==='__unassigned__'?'Unassigned documents':d.code+' Documents')+' — '+d.count+'">'+
-      '<span class="stat-icon">'+icon('folder')+'</span><span class="department-summary-copy"><strong>'+esc(d.code==='__unassigned__'?'Unassigned documents':d.code+' Documents')+'</strong><small>'+esc(d.name)+'</small></span><span class="department-total">'+d.count+'</span>'+icon('chevron')+'</button>').join('')+'</div>'+
+    '<div class="department-summary-grid division-folder-grid">'+summaries.map(d=>'<button type="button" class="department-summary division-folder" data-department="'+esc(d.code)+'" aria-label="Open '+esc(d.code==='__unassigned__'?'Unassigned documents':d.code+' — '+d.name)+'; '+d.count+' '+(d.count===1?'document':'documents')+'">'+
+      '<span class="division-folder-art" aria-hidden="true"><span class="division-folder-back"></span><span class="division-folder-paper paper-one"></span><span class="division-folder-paper paper-two"></span><span class="division-folder-front"><span class="division-folder-code">'+esc(d.code==='__unassigned__'?'To assign':d.code)+'</span><span class="division-folder-open">'+icon('chevron')+'</span></span></span>'+
+      '<span class="department-summary-copy"><strong>'+esc(d.code==='__unassigned__'?'Unassigned documents':d.code+' Documents')+'</strong><small>'+esc(d.name)+'</small></span><span class="division-folder-count">'+d.count+' '+(d.count===1?'document':'documents')+'</span></button>').join('')+'</div>'+
     '<p class="department-summary-note">Counts include accessible active documents. A document assigned to multiple divisions appears in each matching division.</p></section>';
 }
 function renderStaffDashboard() {
