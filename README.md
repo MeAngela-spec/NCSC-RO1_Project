@@ -19,9 +19,9 @@ Year, and applies to document counts and filtered print/export results.
 Context menus include consistent icons and separate destructive actions. The
 sidebar account area uses a glass panel clear of the decorative band; logging
 out requires confirmation. Division Summary uses layered folder cards with
-paper details, division labels and filtered document counts. All folders use
-translucent white glass at rest and the same blue tint on hover or keyboard focus,
-with a gentle lift and soft highlight. Labels stay readable. Reduced-motion settings
+paper details, division labels and filtered document counts. Colored folders keep their original blue, rose and indigo gradients. Papers
+stay tucked away at rest, then peek out on hover or keyboard focus with a
+gentle lift and soft highlight. Labels stay readable. Reduced-motion settings
 keep the highlight without movement. Opening a folder keeps the active filters.
 Workspace dialogs use sizes appropriate to confirmations, forms, document
 details and wide import previews. Short values no longer occupy tall empty

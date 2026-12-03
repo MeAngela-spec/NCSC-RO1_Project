@@ -1,3 +1,13 @@
+3 DECEMBER 2026 - 0.3.4 - COLORED FOLDERS WITH REVEALING PAPERS
+
+Division Summary restores the first folder palette: blue, rose and indigo.
+Papers are hidden and tucked down by default, then rise into view on hover or
+keyboard focus. Moving away hides them again. The original subtle lift and
+highlight remain, with reduced-motion support and unchanged document counts,
+filters and navigation. Login and print styling remain isolated.
+
+--- PREVIOUS UPDATES ---
+
 3 DECEMBER 2026 - 0.3.3 - WHITE GLASS / BLUE FOLDER HOVER
 
 All Division Summary folders now use translucent white glass by default.
