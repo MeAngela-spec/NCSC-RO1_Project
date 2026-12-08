@@ -100,3 +100,19 @@
  @media (max-width:800px) {body[data-workspace] #app:has(.workspace){display:block;height:auto;}body[data-workspace] .desk-rail{display:none;}body[data-workspace] .app-header{height:auto;min-height:56px;}body[data-workspace] .header-right{padding:10px 14px;gap:10px;}body[data-workspace] .header-office{display:none;}body[data-workspace] .header-profile{flex-wrap:wrap;}body[data-workspace] .sidebar{border-radius:0 0 18px 18px;padding:16px;}body[data-workspace] .sidebar-identity{max-width:320px;}body[data-workspace] .sidebar .nav-label{margin:0 0 8px;}body[data-workspace] .sidebar-bottom{display:none;}body[data-workspace] .worksheet-links{max-height:170px;}body[data-workspace] .content{padding:16px;}body[data-workspace] .register-overview{grid-template-columns:1fr;}body[data-workspace] .desk-divisions{grid-column:auto;}body[data-workspace] .desk-dashboard{overflow:visible;}body[data-workspace] .work-queue{min-height:250px;}body[data-workspace] .page-heading>.tools{justify-content:flex-start;} }
  @media (prefers-reduced-motion:reduce) {body[data-workspace] .rail-button,body[data-workspace] .btn{transition:none;transform:none;} }
 }
+/* Windows visual review: reset inherited column layouts and thumbnail width caps. */
+@media screen {
+ body[data-workspace] .sidebar-identity { flex-direction:row; }
+ body[data-workspace] .header-right > .header-office:first-child { color:#e7f3ff;font-size:12px;font-weight:500; }
+ body[data-workspace] .page-heading .year-filter > .ui-control { width:112px; }
+ body[data-workspace] .page-heading .date-filter > .ui-control { width:154px; }
+ body[data-workspace] .desk-divisions .division-folder { flex-direction:row;min-height:76px;text-align:left; }
+ body[data-workspace] .desk-divisions .folder-mini { width:82px;height:62px; }
+ body[data-workspace] .folder-mini .division-folder-art { width:156px;max-width:none;height:116px;margin:0;transform:scale(.5); }
+ body[data-workspace] .desk-divisions .division-folder .department-summary-copy { flex:1;min-width:0;width:auto; }
+ @media (min-width:801px) and (max-width:1250px) {
+  body[data-workspace] .desk-divisions .folder-mini { width:65px; }
+  body[data-workspace] .folder-mini .division-folder-art { transform:scale(.4); }
+ }
+ @media (max-width:800px) { body[data-workspace] .sidebar-identity { flex-direction:row; } }
+}
