@@ -18,7 +18,7 @@ import webbrowser
 from http.server import ThreadingHTTPServer
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from version import PRODUCT
+from version import PRODUCT, DATA_FOLDER
 
 
 def application_home():
@@ -26,8 +26,8 @@ def application_home():
     if override:
         return Path(override).expanduser().resolve()
     if os.name == "nt":
-        return Path(os.environ["LOCALAPPDATA"]) / "NCSCRO1"
-    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "NCSCRO1"
+        return Path(os.environ["LOCALAPPDATA"]) / DATA_FOLDER
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / DATA_FOLDER
 
 
 def normalize_host_url(value):

@@ -1,3 +1,9 @@
+EXPERIMENT OFFICIAL SEAL (9 DECEMBER 2026)
+Asset path  assets/ncsc-official-logo.webp
+Source  NCSC LOGO.webp supplied by the user
+Copied byte-for-byte. Used in the workspace and login without redrawing,
+recoloring or stretching. Existing print assets remain original.
+
 CURRENT LOGIN (25 NOVEMBER 2026, VERSION 0.1.3)
 Asset path  assets/login-geometric.png
 Source  Login Page.jpg supplied by the user

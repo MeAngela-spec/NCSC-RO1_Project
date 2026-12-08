@@ -1,3 +1,26 @@
+9 DECEMBER 2026 - 0.5.0 - EXPERIMENT: DUAL REGISTER DESK
+
+Experiment branch only. Main is unchanged.
+Draft 04 supplies the icon rail, gradient menu/header, Internal/External panels
+and Work Queue. Existing summary-card accents and pastel folder artwork remain.
+Official NCSC LOGO.webp is copied unchanged. Login dimensions and layout remain;
+only its card shadow and gradient are strengthened.
+
+Internal retains exactly INCOMING_OUTGOING and TRAVEL ORDER. External retains
+all 21 source worksheets. No sample documents, accounts or office data are seeded.
+Known workbook imports keep original fields, values and blank cells; empty
+worksheets are retained and reference-only blank rows are not fabricated into
+records. Original source files remain available to authorized records personnel.
+Travel Orders group by month. New generated order numbers use YYYY-MM-01, 02,
+etc. with a monthly reset and checks against imported numbers. Existing numbers
+are not rewritten. No forced default status is inserted in source worksheets.
+
+The Experiment installer/data/config/shortcuts are separate from the stable
+installation. Configure the Experiment host independently. A different host port
+is needed when both versions run on the same PC. Office LAN operation remains.
+
+--- PREVIOUS UPDATES ---
+
 4 DECEMBER 2026 - 0.4.0 - INTER-DIVISION ROUTING AND CONTINUOUS EXCEL EXPORT
 
 The approved Floating Sections sidebar retains its design with rounded outer

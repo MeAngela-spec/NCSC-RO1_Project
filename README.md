@@ -5,7 +5,55 @@ Python document routing and tracking for NCSC Regional Office I. The starting
 source is the `NCSC_RO1.zip` supplied on 24 November 2026. Existing document
 flows, NCSC assets, routing-slip template and sample files are retained.
 
-## Current application
+## Experiment — Dual Register Desk (0.5.0)
+
+This version is published only on `Experiment`. The `main` branch is unchanged.
+It follows the selected Draft 04 desktop workspace: navy icon rail, blue gradient
+navigation, Internal/External register panels, the existing accented summary cards
+and pastel folders, and a scrollable Work Queue. The supplied official NCSC WebP
+seal is bundled unchanged. Login geometry is retained; only card shadow/gradient
+were refined.
+
+The register catalog contains definitions only, with zero seeded documents:
+
+- Internal: `INCOMING_OUTGOING` and `TRAVEL ORDER`.
+- External: all 21 worksheets of the supplied monitoring workbook, in source order.
+
+Imports from those worksheets retain original column order, separate AFS/OPS
+Action Taken fields, original references, dates, types and blank status values.
+Legends, right-hand summaries and pre-numbered rows without a Subject are excluded
+from document records. Empty worksheets remain available. Unnamed source columns
+with content retain their positional labels (`Column 7`, for example); their
+values are not silently merged into a differently named field. The source file
+remains downloadable by authorized records staff. No source workbooks are bundled.
+
+Travel Orders are grouped by the month in their original order number. Existing
+numbers remain unchanged. For a new order, choose its year/month and leave Subject
+blank to generate `TRAVEL ORDER NO. YYYY-MM-01`, `02`, etc. Each month resets to 01;
+allocation checks imported numbers and runs within the write transaction.
+Other fields are left blank until entered. View/Edit and Excel export retain the
+source fields; Travel Order Excel exports include month separators.
+
+The Experiment installer uses a distinct application ID, shortcuts, mutex and
+`NCSCRO1-Experiment` data/config folder. It does not migrate or clear the stable
+installation's workspace automatically. Configure an Experiment host and connect
+Experiment clients to that host; use a different port if a stable host is already
+running on the same PC. An existing workspace is not automatically copied.
+
+To test this branch from an existing clone:
+
+```powershell
+git fetch origin
+git switch Experiment
+git pull --ff-only origin Experiment
+.\.venv\Scripts\python.exe desktop.py
+```
+
+The Windows build runs for pushes to Experiment and produces a separately named
+Experiment installer. Its presence is confirmed only after the workflow succeeds.
+The offline LAN host must remain awake and reachable; no cloud service was added.
+
+## Existing application capabilities
 
 The workspace uses soft NCSC gradients, accented summaries, accessible searchable
 choices and calendar pickers. All styles and controls are bundled locally.

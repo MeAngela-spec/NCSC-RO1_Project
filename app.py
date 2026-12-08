@@ -30,6 +30,7 @@ from email.policy import default
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from render_cache import RenderCache
+from register_catalog import CATALOG, definition, by_sheet, source_mapping, source_dataset
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "vendor"))
@@ -130,6 +131,9 @@ def init():
             CREATE TABLE IF NOT EXISTS app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         """)
         c.execute("""CREATE INDEX IF NOT EXISTS record_reference_index ON records(json_extract(cells, '$."Ref. No."'))""")
+        collection_columns = {row['name'] for row in c.execute('PRAGMA table_info(collections)')}
+        if 'register_key' not in collection_columns:
+            c.execute("ALTER TABLE collections ADD COLUMN register_key TEXT NOT NULL DEFAULT ''")
         migrate_columns(c)
         c.execute("""CREATE TABLE IF NOT EXISTS imports(
             token TEXT PRIMARY KEY, collections TEXT NOT NULL)""")
@@ -434,7 +438,7 @@ def parse_file(filename, raw, header_override=None):
                 data.append(values)
             if any(any(v for v in row) for row in data):
                 override = header_override.get(sheet.title) if isinstance(header_override, dict) else header_override
-                datasets.append(table_dataset(sheet.title, data, override))
+                datasets.append(source_dataset(sheet.title, data) or table_dataset(sheet.title, data, override))
     elif suffix == ".csv":
         try:
             text = raw.decode("utf-8-sig")
@@ -477,6 +481,8 @@ def parse_file(filename, raw, header_override=None):
                          "rows": [[filename, Path(filename).stem, "", "For Routing"]]})
         warnings.append("This file is retained as an attachment. Its internal layout is not parsed.")
     for dataset in datasets:
+        if dataset.get('preserve_source'):
+            continue
         headers, cells = normalize_table(dataset["columns"], dataset["rows"])
         for index, row in enumerate(cells, 1):
             if not row["Subject"]:
@@ -570,7 +576,7 @@ def source_summary(info):
     return {key:info.get(key,"") for key in ("filename","type","sender","sent","sheet","row","attachment_count")}
 
 def get_record(c, rid):
-    row = c.execute("SELECT r.*,c.columns,c.mappings,c.name collection_name FROM records r JOIN collections c ON c.id=r.collection_id WHERE r.id=?", (rid,)).fetchone()
+    row = c.execute("SELECT r.*,c.columns,c.mappings,c.name collection_name,c.register_key FROM records r JOIN collections c ON c.id=r.collection_id WHERE r.id=?", (rid,)).fetchone()
     if not row:
         raise ValueError("Record not found.")
     result = dict(row)
@@ -595,6 +601,13 @@ def get_record(c, rid):
     result["assigned_personnel"] = [dict(member) for uid in result["assigned_user_ids"]
         if (member := c.execute("SELECT id,name,username,department,active,archived_at FROM users WHERE id=?",(uid,)).fetchone())]
 
+    template = definition(result['register_key'])
+    result['register_kind'] = template['kind'] if template else 'external'
+    result['worksheet_name'] = template['name'] if template else result['collection_name']
+    result['preserve_source'] = bool(template)
+    result['is_travel'] = bool(template and template['travel'])
+    travel = re.search(r'(20\d{2})-(\d{2})-(\d+)', result['cells'].get(result['mappings'].get('subject'),'')) if result['is_travel'] else None
+    result['travel_month'] = travel[1]+'-'+travel[2] if travel else ''
     result["year"] = record_year(result)
     result["routed_date"] = record_date(result)
     return result
@@ -606,7 +619,7 @@ def record_year(record):
     match = re.search(r"\bRO1-(?:MEMO-)?((?:19|20|21)\d{2})-", reference, re.I)
     if match:
         return match[1]
-    for value in (cells.get(mapping.get("hard"), ""), record["created"]):
+    for value in (record.get("travel_month", ""), cells.get(mapping.get("hard"), ""), record["created"]):
         match = re.search(r"\b((?:19|20|21)\d{2})\b", value)
         if match:
             return match[1]
@@ -1113,7 +1126,7 @@ class Handler(BaseHTTPRequestHandler):
     def get(self):
         parsed = urllib.parse.urlparse(self.path)
         path, query = parsed.path, urllib.parse.parse_qs(parsed.query)
-        if path in ("/", "/assets/style.css", "/assets/workspace.css", "/assets/ui.js", "/assets/login.css", "/assets/app.js", "/assets/logo.jpg", "/assets/ncsc-banner.jpg", "/assets/login-photo.jpg", "/assets/login-seniors.png", "/assets/login-background.jpg", "/assets/ncsc-official-logo.jpg", "/assets/login-waves.svg", "/assets/login-geometric.png", "/assets/printing.js", "/assets/matrix-letterhead.png", "/assets/matrix-print.js"):
+        if path in ("/", "/assets/experiment.css", "/assets/ncsc-official-logo.webp", "/assets/style.css", "/assets/workspace.css", "/assets/ui.js", "/assets/login.css", "/assets/app.js", "/assets/logo.jpg", "/assets/ncsc-banner.jpg", "/assets/login-photo.jpg", "/assets/login-seniors.png", "/assets/login-background.jpg", "/assets/ncsc-official-logo.jpg", "/assets/login-waves.svg", "/assets/login-geometric.png", "/assets/printing.js", "/assets/matrix-letterhead.png", "/assets/matrix-print.js"):
             file = ROOT / ("index.html" if path == "/" else path.lstrip("/"))
             self.respond(200, file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream")
             return
@@ -1163,7 +1176,9 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(200,(folder/entry["path"]).read_bytes(),"application/octet-stream",entry["name"])
             return
         with connect() as c:
-            if path == "/api/collections":
+            if path == '/api/register-catalog':
+                self.respond(200, CATALOG)
+            elif path == "/api/collections":
                 collections = []
                 for row in c.execute("SELECT * FROM collections ORDER BY created DESC"):
                     item = dict(row)
@@ -1485,16 +1500,24 @@ class Handler(BaseHTTPRequestHandler):
                 for selected in body["datasets"]:
                     dataset = metadata["result"]["datasets"][selected["index"]]
                     original_columns = dataset["columns"]
-                    columns, normalized = normalize_table(original_columns, dataset["rows"], selected["mappings"])
-                    mappings = automatic_mapping(columns)
+                    preserved = bool(dataset.get('preserve_source'))
+                    if preserved:
+                        columns = original_columns
+                        normalized = [dict(zip(columns,row)) for row in dataset['rows']]
+                        mappings = source_mapping(columns)
+                    else:
+                        columns, normalized = normalize_table(original_columns, dataset["rows"], selected["mappings"])
+                        mappings = automatic_mapping(columns)
                     if any(v not in original_columns for v in selected["mappings"].values() if v):
                         raise ValueError("Column mapping is invalid.")
                     mappings = {k: v for k, v in mappings.items() if v}
                     cid = uuid.uuid4().hex
-                    c.execute("INSERT INTO collections VALUES(?,?,?,?,?)", (cid, metadata["name"] + " · " + dataset["name"], json.dumps(columns), json.dumps(mappings), now()))
+                    c.execute("INSERT INTO collections(id,name,columns,mappings,created) VALUES(?,?,?,?,?)", (cid, metadata["name"] + " · " + dataset["name"], json.dumps(columns), json.dumps(mappings), now()))
+                    if preserved:
+                        c.execute('UPDATE collections SET register_key=? WHERE id=?',(dataset['register_key'],cid))
                     for cells in normalized:
                         rid = uuid.uuid4().hex
-                        if not cells["Ref. No."]:
+                        if not preserved and not cells["Ref. No."]:
                             cells["Ref. No."] = next_reference(c)
                         c.execute("INSERT INTO records(id,collection_id,cells,version,created) VALUES(?,?,?,?,?)", (rid, cid, json.dumps(cells), 1, now()))
                         event(c, rid, user, "Imported from " + metadata["name"])
@@ -1522,11 +1545,12 @@ class Handler(BaseHTTPRequestHandler):
                 if user["role"] == "staff":
                     allowed = editable_columns(user, r)
                     cells = {h: cells[h] if h in allowed else r["cells"].get(h, "") for h in r["columns"]}
-                cells["Ref. No."] = r["cells"].get("Ref. No.") or next_reference(c)
+                if not r['preserve_source']:
+                    cells["Ref. No."] = r["cells"].get("Ref. No.") or next_reference(c)
                 old_assigned = r["cells"].get(r["mappings"].get("assigned"), "")
                 new_assigned = cells.get(r["mappings"].get("assigned"), "")
                 status_column = r["mappings"].get("status")
-                if status_column:
+                if status_column and not r["preserve_source"]:
                     cells[status_column] = canonical_status(cells.get(status_column, ""))
                 comment = body.get("comment_text", r["comment_text"])
                 if not isinstance(comment,str) or len(comment)>20000:
@@ -1563,6 +1587,37 @@ class Handler(BaseHTTPRequestHandler):
                 if not role_editor(user):
                     self.respond(403, {"error": "ORD access required."})
                     return
+                if body.get('register_key'):
+                    item=definition(body['register_key'])
+                    if not item:raise ValueError('Choose a valid worksheet.')
+                    columns=item['columns'];mapping=source_mapping(columns)
+                    cells={h:str(body.get('cells',{}).get(h,''))[:20000] for h in columns}
+                    subject=mapping['subject']
+                    if item['travel'] and not cells[subject].strip():
+                        month=str(body.get('travel_month',''))
+                        if not re.fullmatch(r'20\d{2}-(0[1-9]|1[0-2])',month):raise ValueError('Choose a Travel Order month.')
+                        # The write transaction serializes concurrent monthly number allocation.
+                        numbers=[]
+                        for entry in c.execute("SELECT r.cells FROM records r JOIN collections c ON c.id=r.collection_id WHERE c.register_key=?",(item['key'],)):
+                            match=re.search(r'(?<!\d)'+re.escape(month)+r'-(\d+)(?!\d)',json.loads(entry['cells']).get(subject,''))
+                            if match:numbers.append(int(match[1]))
+                        cells[subject]='TRAVEL ORDER NO. '+month+'-'+str(max(numbers,default=0)+1).zfill(2)
+                    if not cells[subject].strip():raise ValueError('Enter a document subject.')
+                    cid=body.get('collection')
+                    existing=c.execute('SELECT * FROM collections WHERE id=?',(cid,)).fetchone()
+                    if existing and existing['register_key']!=item['key']:raise ValueError('Worksheet does not match the selected register.')
+                    if not existing:
+                        existing=c.execute('SELECT * FROM collections WHERE register_key=? ORDER BY created LIMIT 1',(item['key'],)).fetchone()
+                    if existing:cid=existing['id']
+                    else:
+                        cid=uuid.uuid4().hex
+                        c.execute('INSERT INTO collections(id,name,columns,mappings,created,register_key) VALUES(?,?,?,?,?,?)',
+                            (cid,item['name'],json.dumps(columns),json.dumps(mapping),now(),item['key']))
+                    rid=uuid.uuid4().hex
+                    c.execute('INSERT INTO records(id,collection_id,cells,version,created) VALUES(?,?,?,?,?)',(rid,cid,json.dumps(cells),1,now()))
+                    event(c,rid,user,'Document Registered')
+                    self.respond(200,{'id':rid,'collection':cid})
+                    return
                 source_token=body.get("source_token")
                 source=None
                 if source_token:
@@ -1583,6 +1638,8 @@ class Handler(BaseHTTPRequestHandler):
                             "attachment_count":len(metadata["attachments"])}
                 cid = body.get("collection")
                 collection = c.execute("SELECT * FROM collections WHERE id=?", (cid,)).fetchone()
+                if collection and collection['register_key']:
+                    raise ValueError('Choose this document through its original worksheet register.')
                 extra=[]
                 if source_token:
                     extra=[h for h in candidate["cells"] if h not in STANDARD]
@@ -1592,7 +1649,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Enter a document subject.")
                     cid = uuid.uuid4().hex
                     columns=list(dict.fromkeys(STANDARD+extra))
-                    c.execute("INSERT INTO collections VALUES(?,?,?,?,?)",
+                    c.execute("INSERT INTO collections(id,name,columns,mappings,created) VALUES(?,?,?,?,?)",
                               (cid, (source["filename"] if source else subject)[:200], json.dumps(columns), json.dumps(automatic_mapping(columns)), now()))
                     collection = c.execute("SELECT * FROM collections WHERE id=?", (cid,)).fetchone()
                 columns = json.loads(collection["columns"])
@@ -1847,6 +1904,8 @@ class Handler(BaseHTTPRequestHandler):
                 col = c.execute("SELECT * FROM collections WHERE id=?", (body["id"],)).fetchone()
                 if not col:
                     raise ValueError("Collection not found.")
+                if col['register_key']:
+                    raise ValueError('Original workbook columns are retained in this Experiment version.')
                 original = json.loads(col["columns"])
                 additions = [str(name).strip()[:150] for name in body.get("add",[]) if str(name).strip()]
                 columns = list(dict.fromkeys(original + additions))

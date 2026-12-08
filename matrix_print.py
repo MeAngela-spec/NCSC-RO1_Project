@@ -49,9 +49,20 @@ def matrix_html(records, requested_columns=None):
     columns = requested_columns if isinstance(requested_columns, list) else available
     if any(not isinstance(column, str) or column not in ["No.", *available] for column in columns):
         raise ValueError("The matrix columns changed. Refresh the register before printing.")
-    # Required tracking fields always print. Keep meaningful extra fields in their visible order.
-    columns = list(dict.fromkeys([*CORE, *columns]))
-    bands = column_bands(columns)
+    if records and all(record.get('preserve_source') for record in records):
+        # Original worksheet labels remain the printed fields; do not inject CORE.
+        source_fields=[column for column in columns if not is_serial(column)]
+        subject=records[0]['mappings'].get('subject')
+        lead=['No.']+([subject] if subject in source_fields else [])
+        fields=[column for column in source_fields if column not in lead]
+        bands=[]
+        for start in range(0,len(fields),4):
+            group=fields[start:start+4]
+            selected=lead+group
+            bands.append((records[0]['worksheet_name'],selected,[15]+([65] if len(lead)>1 else [])+[(277-sum([15]+([65] if len(lead)>1 else [])))/max(1,len(group))]*len(group)))
+    else:
+        columns = list(dict.fromkeys([*CORE, *columns]))
+        bands = column_bands(columns)
     generated = escape(datetime.now().astimezone().strftime("%d %B %Y, %I:%M %p"))
     sections = []
     for part, (title, fields, widths) in enumerate(bands, 1):

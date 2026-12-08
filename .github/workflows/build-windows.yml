@@ -1,7 +1,7 @@
 name: Verify and build Windows installer
 on:
   push:
-    branches: [main]
+    branches: [main, Experiment]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,9 +26,21 @@ jobs:
         run: |
           python -m compileall -q app.py desktop.py desktop_runtime.py self_check.py version.py
           python -m unittest discover -s tests -v
+          node --check assets/ui.js
           node --check assets/app.js
           node --check assets/printing.js
           node --check assets/matrix-print.js
+      - name: Capture empty Experiment workspace
+        if: github.ref_name == 'Experiment'
+        run: python packaging/capture-workspace.py
+      - name: Upload Experiment visual review
+        if: github.ref_name == 'Experiment' && always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: NCSC-RO1-Experiment-UI-Review
+          path: build/ui-review/*
+          if-no-files-found: warn
+          retention-days: 7
       - name: Cache the pinned offline print converter
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -40,7 +52,7 @@ jobs:
       - name: Upload verified installer
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: NCSC-RO1-Windows-Installer
+          name: NCSC-RO1-${{ github.ref_name }}-Windows-Installer
           path: installer-output/*
           if-no-files-found: error
           compression-level: 0
@@ -49,7 +61,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: NCSC-RO1-build-diagnostics
+          name: NCSC-RO1-${{ github.ref_name }}-build-diagnostics
           path: |
             build/*self-test.json
             build/*extraction.log

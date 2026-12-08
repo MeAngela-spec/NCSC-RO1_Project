@@ -1,23 +1,23 @@
 #ifndef AppVersion
-  #define AppVersion "0.4.0"
+  #define AppVersion "0.5.0"
 #endif
 [Setup]
-AppId={{2D1EF50A-9D44-4A13-AE13-0FC5B28314A7}
-AppName=NCSC RO1 Document Routing and Tracking
+AppId={{571B099C-4386-438E-9BCA-BF71B0361B48}
+AppName=NCSC RO1 Document Routing and Tracking - Experiment
 AppVersion={#AppVersion}
 AppPublisher=NCSC RO1 Project
 AppPublisherURL=https://github.com/MeAngela-spec/NCSC-RO1_Project
-DefaultDirName={localappdata}\Programs\NCSCRO1
-DefaultGroupName=NCSC RO1
+DefaultDirName={localappdata}\Programs\NCSCRO1-Experiment
+DefaultGroupName=NCSC RO1 Experiment
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
-AppMutex=Local\NCSCRO1Desktop
+AppMutex=Local\NCSCRO1Experiment
 SetupIconFile=..\assets\ncsc.ico
 UninstallDisplayIcon={app}\NCSCRO1.exe
 OutputDir=..\installer-output
-OutputBaseFilename=NCSC-RO1-Setup-{#AppVersion}
+OutputBaseFilename=NCSC-RO1-Experiment-Setup-{#AppVersion}
 Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern
@@ -33,11 +33,11 @@ Name: "startup"; Description: "Start when I sign in to Windows (useful on the ho
 Source: "..\dist\NCSCRO1\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\NCSC RO1"; Filename: "{app}\NCSCRO1.exe"; AppUserModelID: "NCSC.RO1.DocumentTracking"
+Name: "{group}\NCSC RO1 Experiment"; Filename: "{app}\NCSCRO1.exe"; AppUserModelID: "NCSC.RO1.DocumentTracking.Experiment"
 Name: "{group}\Connection settings"; Filename: "{app}\NCSCRO1.exe"; Parameters: "--configure"
 Name: "{group}\Desktop guide"; Filename: "{sys}\notepad.exe"; Parameters: """{app}\_internal\DESKTOP-GUIDE.md"""
-Name: "{autodesktop}\NCSC RO1"; Filename: "{app}\NCSCRO1.exe"; Tasks: desktopicon
-Name: "{userstartup}\NCSC RO1"; Filename: "{app}\NCSCRO1.exe"; Tasks: startup
+Name: "{autodesktop}\NCSC RO1 Experiment"; Filename: "{app}\NCSCRO1.exe"; Tasks: desktopicon
+Name: "{userstartup}\NCSC RO1 Experiment"; Filename: "{app}\NCSCRO1.exe"; Tasks: startup
 
 [Run]
 Filename: "{app}\NCSCRO1.exe"; Description: "Open NCSC RO1"; Flags: nowait postinstall skipifsilent runasoriginaluser

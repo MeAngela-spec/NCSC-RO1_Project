@@ -105,3 +105,9 @@
   .login .login-panel input { font-size: 16px; }
   .login .login-title-block h1 { font-size: 34px; }
 }
+
+/* Requested Experiment-only refinement; preserve all login geometry. */
+.login .login-panel {
+  background:linear-gradient(140deg,#ffffff 0%,#f3f7ff 45%,#d9e8fb 100%);
+  box-shadow:0 35px 58px #00152d60,0 10px 22px #0017312b,inset 0 1px 0 #ffffff;
+}

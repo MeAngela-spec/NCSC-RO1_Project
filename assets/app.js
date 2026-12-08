@@ -7,7 +7,7 @@ const state = {
   user: null, csrf: '', collections: [], rows: [], deleted: [], record: null, editing: false,
   page: new URLSearchParams(location.search).get('page') === 'documents' ? 'documents' : 'dashboard', settingsOpen: false, collection: '', query: '', status: '', draft: null, dirty: false,
   selected: new Set(), selecting: false, deletedSelected: new Set(), deletedSelecting: false,
-  navigation: [], importSelected: new Set(), importSelecting: false, departmentsOpen: false, department: '', departments: [], directory: [], inboxScope:'all', year:'', date:''
+  navigation: [], importSelected: new Set(), importSelecting: false, departmentsOpen: false, department: '', departments: [], directory: [], inboxScope:'all', year:'', date:'', registerKind:'', registerKey:'', catalog:[], internalOpen:true, externalOpen:true
 };
 const departments = {ORD:'Office of the Regional Director', AFS:'Administrative and Finance Section', OPS:'Operations'};
 const mappingLabels = {
@@ -24,6 +24,7 @@ const actionTakenOptions = ['Acknowledged receipt', 'Under review', 'Coordinated
   'Prepared response', 'Submitted required document', 'Forwarded for approval', 'Filed', 'Completed'];
 const shapes = {
   settings:'<path d="m9 3-.5 3-2 1-2.8-1-2 3 2.3 2v2L1.7 15l2 3 2.8-1 2 1 .5 3h4l.5-3 2-1 2.8 1 2-3-2.3-2v-2l2.3-2-2-3-2.8 1-2-1-.5-3z"/><circle cx="11" cy="12" r="3"/>',
+  travel:'<path d="m3 12 7-2 4-7 3 1-2 6 6 3-1 2-7-1-4 5-2-1 1-5-5 1z"/>',
   back:'<path d="m12 5-7 7 7 7M5 12h15"/>',
   chevron:'<path d="m9 5 7 7-7 7"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -61,7 +62,7 @@ const mapped = (r, key) => String(r.cells[r.mappings[key]] || '').trim();
 const statuses = ['For routing', 'Received', 'Pending', 'Ongoing', 'Completed', 'For Comment', 'For Signature'];
 const statusNames = {forrouting:'For routing',routed:'For routing',received:'Received',pending:'Pending',ongoing:'Ongoing',completed:'Completed',forcomment:'For Comment',forsignature:'For Signature'};
 const canonicalStatus = value => Object.hasOwn(statusNames,normalize(value)) ? statusNames[normalize(value)] : value || 'For routing';
-const statusOf = r => canonicalStatus(mapped(r, 'status'));
+const statusOf = r => r.preserve_source&&!mapped(r,'status')?'':canonicalStatus(mapped(r, 'status'));
 const departmentName = code => code==='__unassigned__' ? 'Documents awaiting division assignment' : state.departments.find(d=>d.code===code)?.name || departments[code] || code;
 const inDepartment = (record,code) => !code || (code==='__unassigned__' ? !record.departments?.length : record.departments?.includes(code));
 const inInbox = (record,scope=state.inboxScope) => scope==='interdivision' ? Boolean(record.is_inter_division ?? record.departments?.length>1) : scope==='personal' ? (record.assigned_user_ids||[record.assigned_user_id]).includes(state.user.id) : scope==='department' ? (record.shared_divisions||(!record.assigned_user_id?record.departments:[])).includes(state.user.department) : true;
@@ -121,7 +122,7 @@ const isSelecting = () => state.page==='deleted' ? state.deletedSelecting : stat
 const subjectOf = r => mapped(r, 'subject') || Object.values(r.cells).find(Boolean) || 'Untitled document';
 const refOf = r => mapped(r, 'reference') || r.id.slice(0, 8).toUpperCase();
 const normalize = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
-const pill = status => '<span class="pill ' + normalize(status) + '">' + esc(status) + '</span>';
+const pill = status => '<span class="pill ' + normalize(status) + '">' + esc(status||'—') + '</span>';
 function formatDate(value) {
   const date = new Date(value);
   return isNaN(date) ? value : new Intl.DateTimeFormat('en-PH', {dateStyle:'medium', timeStyle:'short'}).format(date);
@@ -162,10 +163,10 @@ function showError(error) {
   } else toast(error.message);
 }
 async function loadData() {
-  const [collections,rows,departmentList,directory,deleted] = await Promise.all([
+  const [collections,rows,departmentList,directory,deleted,catalog] = await Promise.all([
     api('/api/collections'), api('/api/register'), api('/api/departments'), api('/api/directory'),
-    editor() ? api('/api/register?deleted=1') : Promise.resolve([])]);
-  Object.assign(state,{collections,rows,departments:departmentList,directory,deleted});
+    editor() ? api('/api/register?deleted=1') : Promise.resolve([]), api('/api/register-catalog')]);
+  Object.assign(state,{collections,rows,departments:departmentList,directory,deleted,catalog});
   for (const [selection, rows] of [[state.selected,state.rows],[state.deletedSelected,state.deleted]]) {
     const available=new Set(rows.map(r=>r.id));
     for (const id of selection) if (!available.has(id)) selection.delete(id);
@@ -209,7 +210,7 @@ function login(setup = false) {
       '<div class="error" id="loginError" role="alert" hidden></div><button class="btn primary login-submit">Log in</button></form>';
   $('app').innerHTML = '<main class="login"><div class="login-shell">' +
     '<header class="login-header"><div class="login-brand">' +
-    '<span class="login-seal"><img src="/assets/ncsc-official-logo.jpg" alt="National Commission of Senior Citizens seal" width="1995" height="1995"></span>' +
+    '<span class="login-seal"><img src="/assets/ncsc-official-logo.webp" alt="National Commission of Senior Citizens seal" width="1995" height="1995"></span>' +
     '<div class="login-agency"><span>Republic of the Philippines</span>' +
     '<strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong></div></div>' +
     '<div class="login-office">Regional Office I</div></header>' +
@@ -271,13 +272,13 @@ function navItem(page, text, symbol, count) {
     '" data-page="' + page + '"' + (active ? ' aria-current="page"' : '') + '>' +
     icon(symbol) + text + (count !== undefined ? '<span class="count">' + count + '</span>' : '') + '</button>';
 }
-const workspaceRouteKeys = ['page','department','inboxScope','collection','query','status','year','date','settingsOpen','departmentsOpen'];
+const workspaceRouteKeys = ['page','department','inboxScope','collection','query','status','year','date','settingsOpen','departmentsOpen','registerKind','registerKey'];
 function workspaceRoute() {
   return Object.fromEntries(workspaceRouteKeys.map(key=>[key,state[key]]));
 }
 function navigateWorkspace(changes) {
   const current=workspaceRoute(), next={...current,...changes};
-  if (['page','department','inboxScope','collection'].some(key=>current[key]!==next[key])) {
+  if (['page','department','inboxScope','collection','registerKind','registerKey'].some(key=>current[key]!==next[key])) {
     state.navigation.push(current);
     if (state.navigation.length>50) state.navigation.shift();
   }
@@ -287,31 +288,21 @@ function backWorkspace() {
   Object.assign(state,state.navigation.pop()||{page:'dashboard',department:'',inboxScope:'all',collection:'',query:'',status:''});
   render();
 }
+function registerLink(item) {
+  return '<button type="button" class="nav-item worksheet-link '+(state.registerKey===item.key?'active':'')+'" data-register-key="'+esc(item.key)+'" title="'+esc(item.name)+'">'+icon(item.travel?'travel':'file')+'<span>'+esc(item.name==='INCOMING_OUTGOING'?'Incoming / Outgoing':item.name==='TRAVEL ORDER'?'Travel Orders':item.name)+'</span></button>';
+}
 function render() {
-  const u = state.user;
-  $('app').innerHTML = '<header class="app-header"><div class="header-right"><div class="workspace-title"><strong>Document Routing &amp; Tracking System</strong></div><span class="department-chip">' + esc(u.department) + ' workspace</span></div></header>' +
-    '<div class="workspace"><aside class="sidebar"><div class="sidebar-navigation"><div class="sidebar-identity"><img src="/assets/ncsc-official-logo.jpg" alt="Official NCSC seal"><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong><span>Regional Office I</span></div>' +
-    '<p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation"><div class="nav-section nav-section-primary">' +
-    navItem('dashboard', 'Dashboard', 'grid') + navItem('documents', editor() ? 'Document Register' : 'Assigned documents', 'file', state.rows.filter(inPeriod).length) +
-    (u.role==='staff'?'<button class="nav-item '+(state.page==='documents'&&state.inboxScope==='personal'?'active':'')+'" data-inbox-scope="personal">'+icon('user')+'My Assignments<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'personal')).length+'</span></button><button class="nav-item '+(state.page==='documents'&&state.inboxScope==='department'?'active':'')+'" data-inbox-scope="department">'+icon('folder')+'Division Inbox<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'department')).length+'</span></button><button class="nav-item '+(state.page==='documents'&&state.inboxScope==='interdivision'?'active':'')+'" data-inbox-scope="interdivision">'+icon('users')+'Inter-Division Routing<span class="count">'+state.rows.filter(r=>inPeriod(r)&&inInbox(r,'interdivision')).length+'</span></button>':'')+
-    '</div>' + (u.role!=='staff'?'<div class="nav-section nav-section-records"><div class="settings-menu nav-divisions"><button type="button" class="nav-item settings-toggle '+(state.department?'active':'')+'" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button>'+
-    '<div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(d=>
-      '<button type="button" class="nav-item '+(state.page==='documents'&&state.department===d.code?'active':'')+'" data-department="'+esc(d.code)+'" title="'+esc(d.name)+'"'+(state.page==='documents'&&state.department===d.code?' aria-current="page"':'')+'>'+icon('file')+esc(d.code)+'<span class="count">'+state.rows.filter(r=>inPeriod(r)&&r.departments?.includes(d.code)).length+'</span></button>').join('')+'</div></div>':'')+
-    (editor() ? navItem('imports', 'Imported Files', 'upload') : '') + (u.role!=='staff'?'</div>':'') +
-    '<div class="settings-menu nav-settings"><button type="button" class="nav-item settings-toggle '+(['accounts','deleted'].includes(state.page)?'active':'')+'" data-action="settings" aria-expanded="'+state.settingsOpen+'" aria-controls="settingsMenu">'+icon('settings')+'Settings<span class="nav-chevron">'+icon('chevron')+'</span></button>'+
-    '<div id="settingsMenu" class="settings-items" '+(!state.settingsOpen?'hidden':'')+'>'+
-    (u.role === 'admin' ? navItem('accounts', 'Account Management', 'users') : '') +
-    '<button class="nav-item" data-action="password">'+icon('lock')+'Change password</button>'+
-    '<button class="nav-item" data-action="guide">'+icon('help')+'User Guide</button>'+
-    (editor() ? navItem('deleted', 'Deleted Documents', 'trash',state.deleted.length || undefined) : '') +
-    '</div></div></nav></div><div class="sidebar-bottom">'+
-    '<div class="profile"><span class="avatar">'+esc(u.department)+'</span><div><strong title="'+esc(u.name)+'">'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.department)+'</small></div></div>'+
-    '<button class="nav-item logout-item" data-action="logout">'+icon('logout')+'Log out</button>'+
-    '</div></aside><main class="content" id="content" data-page="' + esc(state.page) + '"></main></div>';
-  if (state.page === 'dashboard') renderDashboard();
-  else if (state.page === 'imports') renderImports();
-  else if (state.page === 'accounts') renderAccounts();
-  else renderDocuments();
+  const u=state.user;
+  const rail=[['dashboard','Dashboard','grid'],['documents','Document Register','file'],['divisions','Divisions','folder'],['accounts','Account Management','users'],['imports','Imported Files','upload'],['settings','Settings','settings']];
+  $('app').innerHTML='<header class="app-header"><div class="header-right"><span class="header-office">Regional Office I</span><div class="header-profile">'+icon('user')+'<span>'+esc(u.name)+' · '+esc(u.department)+'</span><button class="btn header-logout" data-action="logout">'+icon('logout')+'Log out</button></div></div></header><div class="workspace">'+
+    '<aside class="desk-rail" aria-label="Quick navigation">'+rail.filter(([key])=>!(key==='accounts'&&u.role!=='admin')&&!(key==='imports'&&!editor())&&!(key==='divisions'&&u.role==='staff')).map(([key,label,symbol])=>'<button type="button" class="rail-button '+(state.page===key?'active':'')+'" '+(['settings','divisions'].includes(key)?'data-action="'+(key==='divisions'?'departments':'settings')+'"':'data-page="'+key+'"')+' aria-label="'+label+'" title="'+label+'">'+icon(symbol)+'</button>').join('')+'</aside>'+
+    '<aside class="sidebar"><div class="sidebar-navigation"><div class="sidebar-identity"><img src="/assets/ncsc-official-logo.webp" alt="Official NCSC seal"><div><strong>National Commission<br>of Senior Citizens</strong><span>Regional Office I</span><b>Document Routing &amp;<br>Tracking System</b></div></div><p class="nav-label">Records workspace</p><nav aria-label="Main navigation">'+
+    '<button class="nav-item home-link '+(state.page==='dashboard'?'active':'')+'" data-page="dashboard">'+icon('grid')+'Dashboard</button>'+
+    ['internal','external'].map(kind=>'<div class="register-nav"><button class="nav-item register-toggle" data-toggle-register="'+kind+'" aria-expanded="'+state[kind+'Open']+'" aria-controls="'+kind+'Worksheets">'+icon('folder')+'<strong>'+ (kind==='internal'?'Internal':'External')+'</strong><span class="nav-chevron">'+icon('chevron')+'</span></button><div id="'+kind+'Worksheets" class="worksheet-links" '+(!state[kind+'Open']?'hidden':'')+'>'+state.catalog.filter(t=>t.kind===kind).map(registerLink).join('')+'</div></div>').join('')+
+    (u.role==='staff'?['personal','department','interdivision'].map((scope,i)=>'<button class="nav-item" data-inbox-scope="'+scope+'">'+icon(i===0?'user':'folder')+['My Assignments','Division Inbox','Inter-Division Routing'][i]+'</button>').join(''):'<div class="nav-divider"></div><button class="nav-item" data-action="departments" aria-expanded="'+state.departmentsOpen+'">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(d=>'<button class="nav-item" data-department="'+esc(d.code)+'">'+esc(d.code)+'</button>').join('')+'</div>')+
+    (editor()?navItem('imports','Imported Files','upload'):'')+
+    '<button class="nav-item" data-action="settings" aria-expanded="'+state.settingsOpen+'">'+icon('settings')+'Settings<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="settingsMenu" class="settings-items" '+(!state.settingsOpen?'hidden':'')+'>'+(u.role==='admin'?navItem('accounts','Account Management','users'):'')+'<button class="nav-item" data-action="password">'+icon('lock')+'Change password</button><button class="nav-item" data-action="guide">'+icon('help')+'User Guide</button>'+(editor()?navItem('deleted','Deleted Documents','trash'):'')+'</div></nav></div><div class="sidebar-bottom"><div class="profile"><span class="avatar">'+esc(u.department)+'</span><div><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+'</small></div></div><button class="nav-item logout-item" data-action="logout">'+icon('logout')+'Log out</button></div></aside><main class="content" id="content" data-page="'+esc(state.page)+'"></main></div>';
+  if(state.page==='dashboard')renderDashboard();else if(state.page==='imports')renderImports();else if(state.page==='accounts')renderAccounts();else renderDocuments();
 }
 function pageHeading(title, subtitle, actionsMarkup = '') {
   if (title === 'Dashboard') {
@@ -324,7 +315,7 @@ function pageHeading(title, subtitle, actionsMarkup = '') {
     '</h1><p>' + esc(subtitle) + '</p></div></div><div class="tools">' + actionsMarkup + '</div></div>';
 }
 function statsMarkup() {
-  const rows = state.rows.filter(r=>inPeriod(r)&&(state.page!=='documents'||inDepartment(r,state.department)&&inInbox(r)));
+  const rows = state.rows.filter(r=>inPeriod(r)&&(state.page!=='documents'||inDepartment(r,state.department)&&inInbox(r)&&inRegister(r)));
   const stats = [
     ['All documents', rows.length, 'file', '', ''],
     ['For routing', rows.filter(r => statusOf(r) === 'For routing').length, 'clock', 'orange', 'For routing'],
@@ -337,19 +328,23 @@ function statsMarkup() {
     '<button class="stat ' + (filter && state.status === filter ? 'active' : '') + '" data-status="' + filter + '">' +
     '<span><span class="label">' + label + '</span><strong>' + count + '</strong></span><span class="stat-icon ' + color + '">' + icon(symbol) + '</span></button>').join('') + '</section>';
 }
-function renderDashboard() {
-  if (state.user.role==='staff') return renderStaffDashboard();
-  const summaries=state.departments.map(d=>({code:d.code,name:d.name,count:state.rows.filter(r=>inPeriod(r)&&inDepartment(r,d.code)).length}));
+const inRegister = r => (!state.registerKind || r.register_kind===state.registerKind) && (!state.registerKey || r.register_key===state.registerKey);
+function registerCard(kind) {
+  const rows=state.rows.filter(r=>inPeriod(r)&&r.register_kind===kind);
+  return '<section class="card register-card"><div class="card-head"><span class="register-emblem">'+icon('folder')+'</span><div><h2>'+ (kind==='internal'?'Internal Documents':'External Documents')+'</h2><small>'+(kind==='internal'?'Office records':'External correspondence')+'</small></div><span class="register-total">'+rows.length+'</span></div><div class="register-card-links">'+state.catalog.filter(t=>t.kind===kind).map(t=>'<button type="button" data-register-key="'+esc(t.key)+'">'+icon(t.travel?'travel':'file')+'<span>'+esc(t.name==='INCOMING_OUTGOING'?'Incoming / Outgoing':t.name==='TRAVEL ORDER'?'Travel Orders':t.name)+'</span><b>'+rows.filter(r=>r.register_key===t.key).length+'</b></button>').join('')+'</div></section>';
+}
+function divisionFolders() {
+  const summaries=state.departments.map(d=>({...d,count:state.rows.filter(r=>inPeriod(r)&&inDepartment(r,d.code)).length}));
   const unassigned=state.rows.filter(r=>inPeriod(r)&&!r.departments?.length).length;
-  if (unassigned) summaries.push({code:'__unassigned__',name:'Awaiting division assignment',count:unassigned});
-  $('content').innerHTML = pageHeading('Dashboard', departmentName(state.user.department),
-    yearFilter()+dateFilter()+(editor() ? button('New document', 'new', '', 'plus') + button('Import file', 'import', 'primary', 'upload') : button('Refresh', 'refresh', '', 'refresh'))) +
-    statsMarkup() + '<section class="card workspace-panel department-panel"><div class="card-head"><div><h2>Division Summary</h2><small>Open a division to view its documents.</small></div>' +
-    button('View register', 'register', 'link') + '</div>' +
-    '<div class="department-summary-grid division-folder-grid">'+summaries.map(d=>'<button type="button" class="department-summary division-folder" data-department="'+esc(d.code)+'" aria-label="Open '+esc(d.code==='__unassigned__'?'Unassigned documents':d.code+' — '+d.name)+'; '+d.count+' '+(d.count===1?'document':'documents')+'">'+
-      '<span class="division-folder-art" aria-hidden="true"><span class="division-folder-back"></span><span class="division-folder-paper paper-one"></span><span class="division-folder-paper paper-two"></span><span class="division-folder-front"><span class="division-folder-code">'+esc(d.code==='__unassigned__'?'To assign':d.code)+'</span><span class="division-folder-open">'+icon('chevron')+'</span></span></span>'+
-      '<span class="department-summary-copy"><strong>'+esc(d.code==='__unassigned__'?'Unassigned documents':d.code+' Documents')+'</strong><small>'+esc(d.name)+'</small></span><span class="division-folder-count">'+d.count+' '+(d.count===1?'document':'documents')+'</span></button>').join('')+'</div>'+
-    '<p class="department-summary-note">Counts include accessible active documents. A document assigned to multiple divisions appears in each matching division.</p></section>';
+  if(unassigned)summaries.push({code:'__unassigned__',name:'Awaiting division assignment',count:unassigned});
+  return summaries.map(d=>'<button type="button" class="department-summary division-folder" data-department="'+esc(d.code)+'" aria-label="Open '+esc(d.code)+'; '+d.count+' documents"><span class="folder-mini"><span class="division-folder-art" aria-hidden="true"><span class="division-folder-back"></span><span class="division-folder-paper paper-one"></span><span class="division-folder-paper paper-two"></span><span class="division-folder-front"><span class="division-folder-code">'+esc(d.code==='__unassigned__'?'To assign':d.code)+'</span><span class="division-folder-open">'+icon('chevron')+'</span></span></span></span><span class="department-summary-copy"><strong>'+esc(d.code==='__unassigned__'?'Unassigned':d.code)+'</strong><small>'+esc(d.name)+'</small><span class="division-folder-count">'+d.count+' documents</span></span></button>').join('');
+}
+function renderDashboard() {
+  if(state.user.role==='staff')return renderStaffDashboard();
+  const rows=state.rows.filter(inPeriod);
+  const queue=rows.filter(r=>statusOf(r)!=='Completed').slice(0,20);
+  $('content').innerHTML=pageHeading('Dashboard',departmentName(state.user.department),yearFilter()+dateFilter()+(editor()?button('New document','new','','plus')+button('Import file','import','primary','upload'):button('Refresh','refresh','','refresh')))+statsMarkup()+
+    '<div class="desk-dashboard"><div class="register-overview">'+registerCard('internal')+registerCard('external')+'<section class="card desk-divisions"><div class="card-head"><h2>'+icon('users')+'Division Summary</h2></div><div class="division-summary-list">'+divisionFolders()+'</div></section></div><section class="card work-queue"><div class="card-head"><h2>'+icon('file')+'Work Queue (For Action)</h2>'+button('View register','register','link')+'</div><div class="table-wrap" tabindex="0" aria-label="Documents for action"><table><thead><tr><th>No.</th><th>Date Received</th><th>From</th><th>Subject</th><th>Requested Action/s</th><th>Forwarded To</th><th>Status</th></tr></thead><tbody>'+queue.map((r,i)=>'<tr><td>'+rowNumber(r,i)+'</td><td>'+esc(r.cells[r.columns.find(c=>normalize(c)==='datereceived')]||'—')+'</td><td>'+esc(r.cells[r.columns.find(c=>normalize(c)==='from')]||'—')+'</td><td><button class="subject-link" data-record="'+r.id+'">'+esc(subjectOf(r))+'</button></td><td>'+esc(r.cells[r.mappings.action]||'—')+'</td><td>'+esc(r.cells[r.columns.find(c=>normalize(c)==='forwardedto')]||'—')+'</td><td>'+pill(statusOf(r))+'</td></tr>').join('')+(queue.length?'':'<tr><td colspan="7"><div class="empty"><h2>No documents yet</h2><p>Import your workbook or register a document to begin.</p></div></td></tr>')+'</tbody></table></div></section></div>';
 }
 function renderStaffDashboard() {
   const sections=[['personal','My Assignments','Documents assigned specifically to your account.'],['department','Division Inbox','Documents shared with your division, with no selected personnel in that division.'],['interdivision','Inter-Division Routing','Documents routed to multiple divisions that you can access.']];
@@ -372,7 +367,7 @@ function emptyMarkup(deleted = false) {
 function filteredRows() {
   const rows = state.page === 'deleted' ? state.deleted : state.rows;
   const query = state.query.toLowerCase();
-  return rows.filter(r => (!state.collection || r.collection_id === state.collection) &&
+  return rows.filter(r => inRegister(r) && (!state.collection || r.collection_id === state.collection) &&
     inPeriod(r) && inDepartment(r,state.department) && inInbox(r) &&
     (!query || [...Object.values(r.cells),r.source?.filename,r.source?.sender].some(v => String(v || '').toLowerCase().includes(query))) &&
     (!state.status || (state.status === 'active' ? ['Received', 'Pending', 'Ongoing'].includes(statusOf(r)) : state.status==='__other__' ? !statuses.includes(statusOf(r)) : statusOf(r) === state.status)));
@@ -383,16 +378,19 @@ function rowNumber(record,index = state.rows.findIndex(r=>r.id===record.id)) {
   return column ? record.cells[column] : String(Math.max(0,index)+1);
 }
 function shownColumns() {
+  const template = state.catalog.find(t=>t.key===state.registerKey);
   const collection = state.collections.find(c => c.id === state.collection);
+  if(template)return ['No.',...template.columns.filter(c=>!isRowNumber(c))];
   if (collection) return ['No.',...collection.columns.filter(c=>!isRowNumber(c))];
   const rows = state.page === 'deleted' ? state.deleted : state.rows;
   return ['No.',...standard,...[...new Set(rows.flatMap(r=>r.columns).filter(c=>!standard.includes(c) && !isRowNumber(c)))].sort((a,b)=>a.localeCompare(b))];
 }
 function renderDocuments() {
   const deleted = state.page === 'deleted';
-  const relevantIds=new Set((deleted?state.deleted:state.rows).filter(r=>inPeriod(r)&&inDepartment(r,state.department)&&inInbox(r)).map(r=>r.collection_id));
+  const relevantIds=new Set((deleted?state.deleted:state.rows).filter(r=>inPeriod(r)&&inDepartment(r,state.department)&&inInbox(r)&&inRegister(r)).map(r=>r.collection_id));
   const worksheets=state.collections.filter(c=>relevantIds.has(c.id));
-  const title = deleted ? 'Deleted Documents' : state.inboxScope==='personal' ? 'My Assignments' : state.inboxScope==='department' ? 'Division Inbox' : state.inboxScope==='interdivision' ? 'Inter-Division Routing' : state.department==='__unassigned__' ? 'Unassigned documents' : state.department ? state.department+' documents' : editor() ? 'Document Register' : 'Assigned documents';
+  const template=state.catalog.find(t=>t.key===state.registerKey);
+  const title = template ? (template.travel?'Travel Orders':template.name==='INCOMING_OUTGOING'?'Internal Register — Incoming / Outgoing':template.name) : state.registerKind ? (state.registerKind==='internal'?'Internal Documents':'External Documents') : deleted ? 'Deleted Documents' : state.inboxScope==='personal' ? 'My Assignments' : state.inboxScope==='department' ? 'Division Inbox' : state.inboxScope==='interdivision' ? 'Inter-Division Routing' : state.department==='__unassigned__' ? 'Unassigned documents' : state.department ? state.department+' documents' : editor() ? 'Document Register' : 'Assigned documents';
   const actionsMarkup = yearFilter()+dateFilter()+(deleted ? '' : editor() ?
     button('New document', 'new', '', 'plus') + button('Import file', 'import', 'primary', 'upload') :
     button('Refresh', 'refresh', '', 'refresh'));
@@ -400,7 +398,7 @@ function renderDocuments() {
     state.department ? departmentName(state.department) : 'Review, route, and track correspondence across the regional office.', actionsMarkup) +
     (!deleted ? statsMarkup() : '') + '<section class="card workspace-panel records-panel">' +
     '<div class="card-head"><div><h2>' + (deleted ? 'Recently deleted' : 'Tracking matrix') +
-    '</h2><small>Standard tracking fields stay in a fixed order. Additional imported fields follow.</small></div><div class="tools">' +
+    '</h2><small>Worksheet columns retain their original order and values.</small></div><div class="tools">' +
     ((deleted ? state.deleted : state.rows).length ? button(isSelecting() ? 'Done selecting' : 'Select documents', 'selectmode', isSelecting() ? 'primary' : '', 'file') +
       (!deleted ? button('Print matrix', 'printmatrix', '', 'print') + button('Export file', 'export', '', 'download') : '') : '') + '</div></div>' +
     ((deleted ? state.deleted : state.rows).length ? '<div class="filters"><label class="search">' + icon('search') +
@@ -431,6 +429,9 @@ function drawRows() {
   const columns = shownColumns();
   const fields = columns.filter(c=>c!=='No.');
   const list = filteredRows();
+  const travel=state.catalog.find(t=>t.key===state.registerKey)?.travel;
+  if(travel)list.sort((a,b)=>(a.travel_month||'9999').localeCompare(b.travel_month||'9999')||subjectOf(a).localeCompare(subjectOf(b),undefined,{numeric:true}));
+  let previousMonth=null;
   const deleted = state.page === 'deleted';
   const picking = isSelecting(), selection=documentSelection();
   const available = new Set((deleted?state.deleted:state.rows).map(r=>r.id));
@@ -440,14 +441,17 @@ function drawRows() {
   $('matrix').setAttribute('role',picking?'grid':'table');
   if (picking) $('matrix').setAttribute('aria-multiselectable','true'); else $('matrix').removeAttribute('aria-multiselectable');
   $('matrixHead').innerHTML = '<tr><th class="row-number-cell" scope="col">No.</th>'+fields.map(c=>'<th scope="col">'+esc(c)+'</th>').join('')+'<th class="action-cell" scope="col">'+(picking?'Selection':'Action')+'</th></tr>';
-  $('rows').innerHTML = list.map((r,index) =>
-    '<tr class="'+(selection.has(r.id)?'selected-row':'')+'" '+(picking?'data-select-row="'+r.id+'" tabindex="0" aria-selected="'+selection.has(r.id)+'"':'')+'>'+
+  $('rows').innerHTML = list.map((r,index) => {
+    const month=r.travel_month||'Unspecified month';
+    const heading=travel&&month!==previousMonth?'<tr class="month-separator"><th scope="rowgroup" colspan="'+(fields.length+2)+'">'+esc(/^20\d{2}-\d{2}$/.test(month)?new Date(month+'-01T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'}):month)+'</th></tr>':'';
+    previousMonth=month;
+    return heading+'<tr class="'+(selection.has(r.id)?'selected-row':'')+'" '+(picking?'data-select-row="'+r.id+'" tabindex="0" aria-selected="'+selection.has(r.id)+'"':'')+'>'+
     '<td class="row-number-cell"><span class="row-number '+(selection.has(r.id)?'picked':'')+'">'+esc(rowNumber(r,index))+'</span></td>'+
     fields.map(column => '<td'+(column===r.mappings.subject?' class="cell-subject"':column===r.mappings.reference?' class="ref"':'')+'>'+
-      (column==='MOV 1'||column==='MOV 2'?movMarkup(r,column):column===r.mappings.status?pill(statusOf(r)):column===r.mappings.assigned?esc(r.cells[column]||'')+((r.assigned_personnel?.length||r.assigned_staff)?'<small class="assigned-person">'+esc((r.assigned_personnel||[r.assigned_staff]).map(p=>p.name).join(', '))+'</small>':''):
+      (column==='MOV 1'||column==='MOV 2'?movMarkup(r,column):column===r.mappings.status?pill(r.preserve_source?mapped(r,'status'):statusOf(r)):column===r.mappings.assigned?esc(r.cells[column]||'')+((r.assigned_personnel?.length||r.assigned_staff)?'<small class="assigned-person">'+esc((r.assigned_personnel||[r.assigned_staff]).map(p=>p.name).join(', '))+'</small>':''):
        column===r.mappings.subject?'<div class="document-subject">'+newBadge(r)+( !deleted&&!picking?'<button class="subject-link" data-record="'+r.id+'">'+esc(r.cells[column]||'')+'</button>':esc(r.cells[column]||''))+'</div>':esc(r.cells[column]||''))+'</td>').join('')+
     '<td class="action-cell">'+(picking?'<span class="row-prompt">'+(selection.has(r.id)?'Selected':'Click row to select')+'</span>':deleted?'<div class="row-actions"><button class="btn edit-button" data-restore="'+r.id+'">Restore</button>'+(state.user.role==='admin'?'<button class="btn danger" data-purge-record="'+r.id+'" title="Delete permanently">Delete</button>':'')+'</div>':
-      '<div class="row-actions"><button class="btn view-button" data-record="'+r.id+'" aria-label="View '+esc(refOf(r))+'">View</button>'+(state.user.role!=='viewer'?'<button class="btn edit-button" data-edit-record="'+r.id+'" aria-label="Edit '+esc(refOf(r))+'">Edit</button>':'')+'</div>')+'</td></tr>').join('') ||
+      '<div class="row-actions"><button class="btn view-button" data-record="'+r.id+'" aria-label="View '+esc(refOf(r))+'">View</button>'+(state.user.role!=='viewer'?'<button class="btn edit-button" data-edit-record="'+r.id+'" aria-label="Edit '+esc(refOf(r))+'">Edit</button>':'')+'</div>')+'</td></tr>';}).join('') ||
     '<tr><td colspan="'+(fields.length+2)+'"><div class="empty"><h2>No matching documents</h2><p>Try another search or clear the filters.</p></div></td></tr>';
   $('rowCount').textContent = list.length+' document'+(list.length===1?'':'s')+' · '+columns.length+' columns';
   if (deleted) { drawDeletedSelection(); return; }
@@ -579,17 +583,17 @@ function previewImport() {
       esc(d.name) + ' <span class="muted">· ' + d.rows.length + ' rows · ' + d.columns.length + ' columns</span></label>' +
       importTable(d) + '<small class="muted">Showing up to 10 preview rows. All ' + d.rows.length + ' rows will be imported.' +
       (d.header_row ? ' Header detected at row ' + d.header_row + '.' : '') + '</small>' +
-      (d.header_row ? '<label>Header row for this worksheet<input type="number" min="1" name="header' + index + '" value="' + d.header_row + '"></label>' : '') +
-      '<details' + (!d.mappings.subject ? ' open' : '') + '><summary>Check routing and print fields</summary><div>' +
+      (d.header_row && !d.preserve_source ? '<label>Header row for this worksheet<input type="number" min="1" name="header' + index + '" value="' + d.header_row + '"></label>' : '') +
+      (d.preserve_source?'<p class="notice preserved-preview">'+esc(d.register_key.startsWith('internal')?'Internal':'External')+' · Original worksheet columns and blank values will be retained.</p>':'<details' + (!d.mappings.subject ? ' open' : '') + '><summary>Check routing and print fields</summary><div>' +
       mappingUI(d.columns, d.mappings, 'map' + index + '_') +
       (!d.mappings.subject ? '<p class="notice" style="margin-top:12px">Choose a Subject column if the file contains one. Missing routing fields can be added later in Worksheet settings.</p>' : '') +
-      '</div></details></section>').join('') + '</form>',
+      '</div></details>')+'</section>').join('') + '</form>',
     button('Choose another file', 'import') + button('Re-read header rows', 'repreview') + '<button class="btn primary" id="importConfirm" data-action="confirmimport">Import selected content</button>','wide');
 }
 async function confirmImport(buttonEl) {
   const form = $('importReview');
   const datasets = importPreview.datasets.map((d, index) => ({
-    index, mappings: readMapping(form, 'map' + index + '_')
+    index, mappings:d.preserve_source?d.mappings:readMapping(form, 'map' + index + '_')
   })).filter(d => form.elements['sheet' + d.index].checked);
   if (!datasets.length) throw Error('Select at least one worksheet or table.');
   buttonEl.disabled = true;
@@ -597,7 +601,7 @@ async function confirmImport(buttonEl) {
   try {
     const result = await api('/api/import', {token: importPreview.token, datasets});
     $('dialog').close();
-    await loadData();navigateWorkspace({collection:result.collections[0],page:'documents',query:'',status:'',department:'',inboxScope:'all'});
+    await loadData();const imported=state.collections.find(c=>c.id===result.collections[0]);const template=state.catalog.find(t=>t.key===imported?.register_key);navigateWorkspace({registerKind:template?.kind||'external',registerKey:template?.key||'',collection:result.collections[0],page:'documents',query:'',status:'',department:'',inboxScope:'all'});
     toast('Import complete. Open a document to review or route it.');
   } catch (err) {
     buttonEl.disabled = false; buttonEl.textContent = 'Import selected content'; throw err;
@@ -605,6 +609,7 @@ async function confirmImport(buttonEl) {
 }
 function mappingDialog(id) {
   const c = state.collections.find(item => item.id === id);
+  if(c.register_key){modal('Worksheet columns',c.name,'<p class="notice">The original worksheet layout is retained in this Experiment version.</p><div class="stack">'+c.columns.map(h=>'<span>'+esc(h)+'</span>').join('')+'</div>',button('Done','close','primary'),'medium');return;}
   modal('Worksheet settings', c.name,
     '<form id="mappingForm" class="stack"><h3 class="form-section-title">Routing and print fields</h3>' +
     mappingUI(c.columns, c.mappings, 'mapping_') +
@@ -726,6 +731,10 @@ function fieldControl(column, value, index, record, writable) {
   const key = Object.keys(record.mappings).find(k => record.mappings[k] === column);
   const name = 'cell' + index;
   if (!writable) return '<textarea name="' + name + '" readonly>' + esc(value) + '</textarea>';
+  if(record.preserve_source) {
+    if(/date received|date released|hard copy routed|deadline|date submitted/i.test(column)&&(!value||/^\d{4}-\d{2}-\d{2}$/.test(value)))return '<input type="date" name="'+name+'" value="'+esc(value)+'">';
+    return '<textarea name="'+name+'" rows="1">'+esc(value)+'</textarea>';
+  }
   if (key === 'assigned') return recipientEditor(name,value,record);
   if (column === 'Action Taken') {
     const choices = actions.map((a,i)=>(i+1)+' - '+a);
@@ -813,10 +822,10 @@ function renderRecord(tab = 'details') {
     esc(subjectOf(r)) + '</strong><p>' + esc(refOf(r)) + ' · ' + esc(r.collection_name) + '</p></div><div class="document-flags">'+newBadge(r)+pill(statusOf(r))+'</div></div>';
   const referenceNote = '<div class="reference-band"><span>Reference no.</span><strong>' + esc(refOf(r)) +
     '</strong><small>Automatically generated for new records. Existing imported references are retained.</small></div>';
-  const fields = '<form id="recordForm" class="grid document-fields">' + referenceNote + [...r.columns.filter(isRowNumber),...r.columns.filter(c=>!isRowNumber(c))].map(column => {
+  const fields = '<form id="recordForm" class="grid document-fields">' + (r.preserve_source?'':referenceNote) + [...r.columns.filter(isRowNumber),...r.columns.filter(c=>!isRowNumber(c))].map(column => {
     const index=r.columns.indexOf(column);
-    if (column === r.mappings.reference) return '';
-    const value = isRowNumber(column) ? rowNumber(r) : column===r.mappings.status ? canonicalStatus(state.draft?.[column]) : state.draft?.[column] || '';
+    if (column === r.mappings.reference && !r.preserve_source) return '';
+    const value = isRowNumber(column) ? rowNumber(r) : column===r.mappings.status&&!r.preserve_source ? canonicalStatus(state.draft?.[column]) : state.draft?.[column] || '';
     const evidence = ['MOV 1','MOV 2'].includes(column);
     if (!state.editing || !writable.has(column)) {
       return '<div class="display-field" data-field-kind="'+fieldKind(column,r.mappings)+'"><span class="field-label">' + esc(isRowNumber(column)?'No.':column) + '</span><div class="display-value">' +
@@ -889,11 +898,16 @@ function renderRecord(tab = 'details') {
 /* Optional local source import, reviewed before registration. */
 async function newDocument() {
   [state.departments,state.directory]=await Promise.all([api('/api/departments'),api('/api/directory')]);
-  state.dirty = false;
-  const collection = state.collections.find(c => c.id === state.collection);
-  const mappings = collection?.mappings || {hard:'Hard Copy Routed', reference:'Ref. No.', subject:'Subject', assigned:'Assigned to', action:'Requested Actions', status:'Status'};
-  if (!mappings.subject) { toast('Map the Subject column in Worksheet settings before adding a document.'); return; }
-  state.newDraft = {collection, mappings, baseColumns:[...(collection?.columns || standard)], columns:[...(collection?.columns || standard)], cells:{[mappings.status]:'For routing',[mappings.assigned]:state.department==='__unassigned__'?'':state.department}, assigned_user_id:null, source:null, sourceRow:0, auto:{}};
+  if(!state.registerKey){
+    modal('New document','Choose the worksheet for this document.','<div class="stack"><label>Register<select id="newRegisterKey">'+['internal','external'].map(kind=>'<optgroup label="'+(kind==='internal'?'Internal':'External')+'">'+state.catalog.filter(t=>t.kind===kind).map(t=>'<option value="'+esc(t.key)+'">'+esc(t.name)+'</option>').join('')+'</optgroup>').join('')+'</select></label></div>',button('Cancel','close')+button('Continue','chooseregister','primary'));
+    return;
+  }
+  const template=state.catalog.find(t=>t.key===state.registerKey);
+  const collection=state.collections.find(c=>c.id===state.collection&&c.register_key===template.key)||state.collections.find(c=>c.register_key===template.key);
+  state.dirty=false;
+  const columns=template.columns;
+  const mappings=Object.fromEntries(Object.entries({hard:columns.find(c=>['datereceived','hardcopyrouted'].includes(normalize(c))),subject:columns.find(c=>normalize(c)==='subject'),reference:columns.find(c=>normalize(c)==='referenceno'),assigned:columns.find(c=>['assignedto','forwardedto'].includes(normalize(c))),action:columns.find(c=>normalize(c)==='requestedactions'),status:columns.find(c=>normalize(c)==='status')}).filter(([,v])=>v));
+  state.newDraft={collection,register_key:template.key,template,mappings,baseColumns:[...columns],columns:[...columns],cells:{},assigned_user_id:null,assignments:[],source:null,sourceRow:0,auto:{}};
   renderNewDocument();
 }
 function captureNewDocument() {
@@ -916,10 +930,10 @@ function sourceRecordInfo(record) {
 function renderNewDocument() {
   const draft=state.newDraft;
   const {collection,columns,mappings}=draft;
-  const record={columns,mappings,assigned_user_id:draft.assigned_user_id,assignments:draft.assignments};
+  const record={columns,mappings,assigned_user_id:draft.assigned_user_id,assignments:draft.assignments,preserve_source:!!draft.register_key};
   const excluded=new Set([mappings.reference,'Action Taken','MOV 1','MOV 2',...columns.filter(isRowNumber)]);
   const fields=columns.filter(c=>!excluded.has(c));
-  const ordered=[mappings.subject,mappings.hard,mappings.status,mappings.assigned,mappings.action,...fields.filter(c=>![mappings.subject,mappings.hard,mappings.status,mappings.assigned,mappings.action].includes(c))].filter(c=>fields.includes(c));
+  const ordered=draft.register_key?fields:[mappings.subject,mappings.hard,mappings.status,mappings.assigned,mappings.action,...fields.filter(c=>![mappings.subject,mappings.hard,mappings.status,mappings.assigned,mappings.action].includes(c))].filter(c=>fields.includes(c));
   const source=draft.source;
   const importPanel='<section class="source-intake file-drop'+(source?' source-ready':'')+'"><div class="source-intake-head"><span class="source-intake-icon">'+icon('upload')+'</span><div><h3>'+ (source?'Source file ready for review':'Import source (optional)')+'</h3><p>'+ (source?esc(source.info.filename):'Fill available details from your file.')+'</p></div>'+button(source?'Replace file':'Browse','sourcefile',source?'':'primary','upload')+'</div>'+
     '<input id="newSourceFile" type="file" aria-label="Import email or document source" hidden><p class="source-drop-hint">Or drop a file here · Up to 25 MB</p>'+
@@ -929,12 +943,12 @@ function renderNewDocument() {
       (source.info.attachments.length?'<div class="source-attachments"><span class="field-label">Email attachments ('+source.info.attachments.length+')</span>'+source.info.attachments.map((a,i)=>'<a href="/api/draft-file/'+source.token+'?attachment='+i+'">'+icon('file')+esc(a.name)+'</a>').join('')+'</div>':'')+
       '<div class="tools"><a class="btn" href="/api/draft-file/'+source.token+'">'+icon('download')+'Download original</a>'+button('Remove source','removesource','link')+'</div>'+ 
       '<p class="source-review-note">Review the subject and routing below. The original source and extracted attachments will be saved with this document.</p></div>':'')+'</section>';
-  modal('New document',collection?collection.name:'Register correspondence for routing',importPanel+
-    '<form id="newForm" class="grid document-fields new-document-form"><div class="reference-band"><span>Reference no.</span><strong>Generated automatically on save</strong><small>Action Taken and supporting MOVs can be added after registration.</small></div>'+
-    ordered.map(c=>{const tag=c===mappings.assigned?'div':'label';return '<'+tag+' data-field-kind="'+fieldKind(c,mappings)+'" class="'+([mappings.subject,mappings.action,mappings.assigned].includes(c)?'full ':'')+(tag==='div'?'recipient-field':'')+'"><span class="field-label">'+esc(c)+'</span>'+fieldControl(c,draft.cells[c]||'',columns.indexOf(c),record,true)+'</'+tag+'>';}).join('')+commentField(draft.comment_text||'',true,canonicalStatus(draft.cells[mappings.status]))+'</form>',
+  modal('New document',draft.template?.name||collection?.name||'Register correspondence for routing',(draft.register_key?'':importPanel)+
+    '<form id="newForm" class="grid document-fields new-document-form">'+(draft.template?.travel?'<label class="full">Travel Order month<input type="month" name="travelMonth" required><small>Leave Subject blank to generate the next monthly Travel Order number.</small></label>':'')+
+    ordered.map(c=>{const tag=!draft.register_key&&c===mappings.assigned?'div':'label';return '<'+tag+' data-field-kind="'+fieldKind(c,mappings)+'" class="'+([mappings.subject,mappings.action,mappings.assigned].includes(c)?'full ':'')+(tag==='div'?'recipient-field':'')+'"><span class="field-label">'+esc(c)+'</span>'+fieldControl(c,draft.cells[c]||'',columns.indexOf(c),record,true)+'</'+tag+'>';}).join('')+(draft.register_key?'':commentField(draft.comment_text||'',true,canonicalStatus(draft.cells[mappings.status])))+'</form>',
     button('Cancel','close')+'<button form="newForm" class="btn primary">Register document</button>','document-new');
-  $('newForm').elements['cell'+columns.indexOf(mappings.subject)].required=true;
-  $('newSourceFile').onchange=async e=>{
+  $('newForm').elements['cell'+columns.indexOf(mappings.subject)].required=!draft.template?.travel;
+  if($('newSourceFile'))$('newSourceFile').onchange=async e=>{
     const file=e.target.files[0];if (!file) return;
     captureNewDocument();
     const control=$('dialog').querySelector('[data-action=sourcefile]');control.disabled=true;control.textContent='Reading file…';
@@ -953,7 +967,7 @@ function renderNewDocument() {
     e.preventDefault();e.submitter.disabled=true;
     try {
       captureNewDocument();
-      const result=await api('/api/new',{collection:collection?.id,cells:draft.cells,comment_text:draft.comment_text||'',assignments:(draft.assignments||[]).filter(g=>g.division),source_token:draft.source?.token,source_row:draft.sourceRow});
+      const result=await api('/api/new',{register_key:draft.register_key,travel_month:$('newForm').elements.travelMonth?.value,collection:collection?.id,cells:draft.cells,comment_text:draft.comment_text||'',assignments:(draft.assignments||[]).filter(g=>g.division),source_token:draft.source?.token,source_row:draft.sourceRow});
       state.dirty=false;state.newDraft=null;
       await loadData();navigateWorkspace({page:'documents',collection:result.collection,department:'',inboxScope:'all',query:'',status:''});await openRecord(result.id);toast('Document Registered.');
     } catch(error) {showError(error);e.submitter.disabled=false;}
@@ -1299,13 +1313,16 @@ document.addEventListener('click', async e => {
   const target = e.target.closest('button');
   if (!target) return;
   try {
+    if(target.dataset.registerKey){const item=state.catalog.find(t=>t.key===target.dataset.registerKey);navigateWorkspace({page:'documents',registerKind:item.kind,registerKey:item.key,collection:'',department:'',inboxScope:'all',query:'',status:''});return;}
+    if(target.dataset.toggleRegister){state[target.dataset.toggleRegister+'Open']=!state[target.dataset.toggleRegister+'Open'];render();return;}
+    if(target.dataset.action==='chooseregister'){const key=$('newRegisterKey').value;const item=state.catalog.find(t=>t.key===key);state.registerKey=key;state.registerKind=item.kind;state.collection='';return newDocument();}
     if (target.dataset.removeSelected) {documentSelection().delete(target.dataset.removeSelected);drawRows();return;}
     if (target.dataset.department) {
-      navigateWorkspace({inboxScope:state.user.role==='staff'?'department':'all',department:target.dataset.department,departmentsOpen:true,page:'documents',query:'',status:'',collection:''});return;
+      navigateWorkspace({inboxScope:state.user.role==='staff'?'department':'all',registerKind:'',registerKey:'',department:target.dataset.department,departmentsOpen:true,page:'documents',query:'',status:'',collection:''});return;
     }
     if (target.dataset.deleteImport) return deleteImportedSources([target.dataset.deleteImport]);
     if (target.dataset.inboxScope) {
-      navigateWorkspace({inboxScope:target.dataset.inboxScope,department:'',page:'documents',collection:'',status:'',query:''});return;
+      navigateWorkspace({registerKind:'',registerKey:'',inboxScope:target.dataset.inboxScope,department:'',page:'documents',collection:'',status:'',query:''});return;
     }
     if (target.dataset.reveal) {
       const input = target.closest('form').elements[target.dataset.reveal];
@@ -1316,7 +1333,7 @@ document.addEventListener('click', async e => {
       return;
     }
     if (target.dataset.page) {
-      navigateWorkspace({inboxScope:'all',page:target.dataset.page,settingsOpen:['accounts','deleted'].includes(target.dataset.page)||state.settingsOpen,query:'',status:'',collection:'',department:''});return;
+      navigateWorkspace({registerKind:'',registerKey:'',inboxScope:'all',page:target.dataset.page,settingsOpen:['accounts','deleted'].includes(target.dataset.page)||state.settingsOpen,query:'',status:'',collection:'',department:''});return;
     }
     if (target.hasAttribute('data-status')) {
       navigateWorkspace({department:state.page==='documents'?state.department:'',inboxScope:state.page==='documents'?state.inboxScope:'all',status:target.dataset.status,page:'documents',collection:''});return;
@@ -1330,7 +1347,7 @@ document.addEventListener('click', async e => {
       return renderRecord(target.dataset.tab);
     }
     if (target.dataset.source) {
-      navigateWorkspace({collection:target.dataset.source,page:'documents',query:'',status:'',department:'',inboxScope:'all'});return;
+      navigateWorkspace({registerKind:'',registerKey:'',collection:target.dataset.source,page:'documents',query:'',status:'',department:'',inboxScope:'all'});return;
     }
     if (target.dataset.map) return mappingDialog(target.dataset.map);
     if (target.dataset.editAccount) return editAccount(target.dataset.editAccount);
@@ -1377,7 +1394,7 @@ document.addEventListener('click', async e => {
           Object.entries(codes).map(([name, code]) => name + '\n' + code).join('\n\n'));
         break;
       }
-      case 'register': navigateWorkspace({page:'documents',department:'',collection:'',query:'',status:'',inboxScope:'all'});break;
+      case 'register': navigateWorkspace({registerKind:'',registerKey:'',page:'documents',department:'',collection:'',query:'',status:'',inboxScope:'all'});break;
       case 'selectimports': state.importSelecting=!state.importSelecting;renderImports();break;
       case 'selectallimports': state.collections.filter(c=>c.count>0).forEach(c=>state.importSelected.add(c.id));renderImports();break;
       case 'clearimports': state.importSelected.clear();renderImports();break;

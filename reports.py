@@ -1,6 +1,7 @@
 """NCSC-branded tracking reports. Uses the application's offline Python packages."""
 import io
 import math
+import re
 import textwrap
 from datetime import datetime
 
@@ -20,14 +21,18 @@ def number_records(records):
 
 
 def columns_for(records):
+    if records and all(r.get('preserve_source') for r in records):
+        return list(dict.fromkeys(h for r in records for h in r['columns']))
     extras = list(dict.fromkeys(h for r in records for h in r["columns"] if h not in CORE and not is_number_column(h)))
     return ["No."] + CORE + (extras if len({r["collection_id"] for r in records}) == 1 else sorted(extras,key=str.casefold))
 
 
 def cell_value(record, column):
-    if column == "No.":
+    if record.get('preserve_source'):
+        return str(record['cells'].get(column,''))
+    if is_number_column(column):
         return record.get("_row_number", "")
-    if column in ("MOV 1", "MOV 2"):
+    if column in ("MOV 1", "MOV 2") and not record.get("preserve_source"):
         return "\n".join(e["name"] + (" [" + e["url"] + "]" if e["type"] == "link" and e["url"] not in e["name"] else "")
                          for e in record.get("movs", {}).get(column, []))
     return str(record["cells"].get(column, ""))
@@ -41,6 +46,13 @@ def excel_report(records, title, logo):
     from openpyxl.worksheet.page import PageMargins
 
     records = number_records(records)
+    monthly = bool(records and all(r.get('is_travel') for r in records))
+    if monthly:
+        def order_key(record):
+            subject=record['cells'].get(record['mappings']['subject'],'')
+            match=re.search(r'-(\d+)\s*$',subject)
+            return (record.get('travel_month') or '9999', int(match[1]) if match else 0)
+        records.sort(key=order_key)
     headers = columns_for(records)
     workbook = Workbook()
     sheet = workbook.active
@@ -78,7 +90,19 @@ def excel_report(records, title, logo):
               "Requested Actions":43, "Action Taken":43, "MOV 1":40, "MOV 2":40, "Status":20}
     for index, heading in enumerate(headers, 1):
         sheet.column_dimensions[get_column_letter(index)].width = widths.get(heading, 32)
-    for index, record in enumerate(records, header_row+1):
+    index = header_row
+    previous_month = None
+    for record in records:
+        month = record.get('travel_month') or 'Unspecified month'
+        if monthly and month != previous_month:
+            if previous_month is not None:index += 1
+            index += 1
+            label = datetime.strptime(month,'%Y-%m').strftime('%B %Y') if month != 'Unspecified month' else month
+            sheet.merge_cells(start_row=index,start_column=1,end_row=index,end_column=last)
+            cell=sheet.cell(index,1,label);cell.font=Font(name='Arial',size=12,bold=True,color=NAVY)
+            cell.fill=PatternFill('solid',fgColor='DCE8FA');sheet.row_dimensions[index].height=24
+            previous_month=month
+        index += 1
         lines = 2
         for col, heading in enumerate(headers, 1):
             value = cell_value(record, heading)
