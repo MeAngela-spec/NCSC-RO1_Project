@@ -110,7 +110,11 @@ if (-not $iscc) {
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
 
 # Install into an isolated folder and run the installed executable as well.
-$setup = Get-ChildItem installer-output/NCSC-RO1-Setup-*.exe | Select-Object -First 1
+$setupCandidates = @(Get-ChildItem installer-output -File -Filter "*-Setup-${version}.exe")
+if ($setupCandidates.Count -ne 1) {
+    throw "Expected exactly one installer for version $version; found $($setupCandidates.Count). Check the compiler output in installer-output."
+}
+$setup = $setupCandidates[0]
 $temporaryRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
 $testInstall = Join-Path $temporaryRoot 'ncsc-installer-verification'
 $exitCode = Invoke-VerifiedProcess $setup.FullName "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=`"$testInstall`" /TASKS=`"`"" 300

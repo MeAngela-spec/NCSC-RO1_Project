@@ -23,6 +23,8 @@ Records, Work Queue and matrices sort oldest dates first. Date column headings
 provide oldest-first sorting for that field; Travel months run January to December.
 Original worksheet columns, date text, source row numbers and references remain.
 Installer version is 0.5.1 and retains the separate Experiment workspace/shortcuts.
+Build verification locates the current-version setup file and rejects missing or
+ambiguous output before starting installation tests.
 
 --- PREVIOUS UPDATES ---
 
