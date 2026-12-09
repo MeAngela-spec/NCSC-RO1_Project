@@ -494,7 +494,7 @@ def parse_file(filename, raw, header_override=None, preserve_layout=False):
         if dataset.get('preserve_source'):
             continue
         if preserve_layout and suffix in ('.xlsx','.csv'):
-            dataset['mappings']=source_mapping(dataset['columns'])
+            dataset['mappings']={**automatic_mapping(dataset['columns']),**source_mapping(dataset['columns'])}
             continue
         headers, cells = normalize_table(dataset["columns"], dataset["rows"])
         for index, row in enumerate(cells, 1):
@@ -1530,7 +1530,7 @@ class Handler(BaseHTTPRequestHandler):
                     if preserved:
                         columns = original_columns
                         normalized = [dict(zip(columns,row)) for row in dataset['rows']]
-                        mappings = source_mapping(columns)
+                        mappings = dataset.get('mappings') or source_mapping(columns)
                     else:
                         columns, normalized = normalize_table(original_columns, dataset["rows"], selected["mappings"])
                         mappings = automatic_mapping(columns)

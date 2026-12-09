@@ -41,6 +41,15 @@ class DestinationTests(unittest.TestCase):
         manual=self.admin.request('/api/record/'+new['id'])
         self.assertNotEqual(manual['collection_id'],row['collection_id'])
         self.assertEqual(manual['cells']['TYPE'],'Memo');self.assertIn('TYPE',manual['columns'])
+    def test_targeted_generic_import_keeps_adaptive_aliases_and_original_headings(self):
+        p=self.admin.request('/api/preview',{'target_kind':'internal','target_key':'internal-1','target_direction':'incoming'},
+            upload=('Other headings.csv',b'Document title,Date received,Assigned division,Document status\nFictional alias record,2026-01-05,OPS,Pending\n'))
+        self.imported(p);row=self.admin.request('/api/register')[0]
+        self.assertEqual(row['columns'],['Document title','Date received','Assigned division','Document status'])
+        self.assertEqual(row['mappings']['subject'],'Document title')
+        self.assertEqual(row['mappings']['assigned'],'Assigned division')
+        self.assertEqual(row['routed_date'],'2026-01-05');self.assertEqual(row['departments'],['OPS'])
+        self.assertEqual(row['cells']['Document status'],'Pending');self.assertNotIn('Subject',row['cells'])
     def test_mismatched_known_workbook_is_rejected_without_partial_import(self):
         for key,kind,target in [('external-3','internal','internal-1'),('internal-1','external','external-3')]:
             self.admin.request('/api/preview',{'target_kind':kind,'target_key':target},upload=('Wrong.xlsx',self.workbook(key)),expected=400)
