@@ -5,7 +5,7 @@ Python document routing and tracking for NCSC Regional Office I. The starting
 source is the `NCSC_RO1.zip` supplied on 24 November 2026. Existing document
 flows, NCSC assets, routing-slip template and sample files are retained.
 
-## Experiment — Dual Register Desk (0.5.1)
+## Experiment — Dual Register Desk (0.5.2)
 
 This version is published only on `Experiment`. The `main` branch is unchanged.
 It retains the current Internal/External navigation in the original navy Floating
@@ -16,6 +16,15 @@ and the scrollable Work Queue remain. The header shows name/office only; logout
 is in the sidebar, with a red confirmation action. The supplied official NCSC WebP
 seal is bundled unchanged. Login geometry is retained; only card shadow/gradient
 were refined.
+
+Each Division now contains Internal → Incoming / Outgoing / Travel Orders and
+External → all original source worksheets. Page filters and sidebar links retain
+the selected division together with Year/Date; global register links clear the
+division explicitly. Account Management creation buttons and Select documents /
+Done selecting stay directly visible. Other row/list actions retain their menus.
+MOV links use compact single-line labels with the full destination on hover and
+in the supporting-link preview. Original MOV/MOVS/REPLIED-MOVS headings, stored
+URLs and export values are retained.
 
 Incoming and Outgoing are separate Internal views of the original
 `INCOMING_OUTGOING` sheet. Direction is stored separately from source cells;

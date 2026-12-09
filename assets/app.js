@@ -288,23 +288,38 @@ function backWorkspace() {
   Object.assign(state,state.navigation.pop()||{page:'dashboard',department:'',inboxScope:'all',collection:'',query:'',status:''});
   render();
 }
-function scopeLink(key,label,direction='',symbol='file') {
-  const active=state.page==='documents'&&state.registerKey===key&&state.internalDirection===direction;
-  return '<button type="button" class="nav-item worksheet-link '+(active?'active':'')+'" data-register-key="'+esc(key)+'" data-direction="'+direction+'"'+(active?' aria-current="page"':'')+'>'+icon(symbol)+'<span>'+esc(label)+'</span></button>';
+function scopeLink(key,label,direction='',symbol='file',division='') {
+  const active=state.page==='documents'&&state.registerKey===key&&state.internalDirection===direction&&state.department===division;
+  return '<button type="button" class="nav-item worksheet-link '+(active?'active':'')+'" data-register-key="'+esc(key)+'" data-direction="'+direction+'"'+(division?' data-division="'+esc(division)+'"':'')+(active?' aria-current="page"':'')+'>'+icon(symbol)+'<span>'+esc(label)+'</span></button>';
 }
-function registerLinks(kind) {
-  if(kind==='internal')return scopeLink('internal-1','Incoming','incoming')+scopeLink('internal-1','Outgoing','outgoing')+scopeLink('internal-2','Travel Orders','','travel')+
-    (state.rows.some(r=>r.register_key==='internal-1'&&!r.internal_direction)?scopeLink('internal-1','Needs classification','unclassified'):'');
-  return state.catalog.filter(t=>t.kind===kind).map(t=>scopeLink(t.key,t.name)).join('');
+function registerLinks(kind,division='') {
+  if(kind==='internal')return scopeLink('internal-1','Incoming','incoming','file',division)+scopeLink('internal-1','Outgoing','outgoing','file',division)+scopeLink('internal-2','Travel Orders','','travel',division)+
+    (state.rows.some(r=>r.register_key==='internal-1'&&!r.internal_direction&&(!division||inDepartment(r,division)))?scopeLink('internal-1','Needs classification','unclassified','file',division):'');
+  return state.catalog.filter(t=>t.kind===kind).map(t=>scopeLink(t.key,t.name,'','file',division)).join('');
+}
+function divisionNavigation(division) {
+  return '<div class="division-nav"><button class="nav-item" data-department="'+esc(division.code)+'">'+icon('folder')+esc(division.code)+'</button>'+['internal','external'].map(kind=>
+    '<details class="division-register"'+(state.department===division.code&&state.registerKind===kind?' open':'')+'><summary aria-label="'+esc(division.code)+' '+kind+' register">'+icon('folder')+'<span>'+(kind==='internal'?'Internal':'External')+'</span>'+icon('chevron')+'</summary><div class="division-worksheet-links">'+
+    '<button class="nav-item worksheet-link" data-division-kind="'+kind+'" data-division="'+esc(division.code)+'">All '+(kind==='internal'?'Internal records':'External worksheets')+'</button>'+registerLinks(kind,division.code)+'</div></details>').join('')+'</div>';
+}
+function divisionWorksheetFilters() {
+  if(!state.department||!state.registerKind)return '';
+  if(state.registerKind==='external')return '<div class="division-worksheet-filter"><label>External worksheet<select id="divisionWorksheetFilter" aria-label="Filter division by External worksheet">'+opts([['','All External worksheets'],...state.catalog.filter(t=>t.kind==='external').map(t=>[t.key,t.name])],state.registerKey)+'</select></label></div>';
+  const choices=[['internal-1','Incoming','incoming'],['internal-1','Outgoing','outgoing'],['internal-2','Travel Orders','']];
+  if(state.rows.some(r=>r.register_key==='internal-1'&&!r.internal_direction&&inDepartment(r,state.department)))choices.push(['internal-1','Needs classification','unclassified']);
+  return '<div class="division-correspondence-tabs" role="group" aria-label="Internal records in '+esc(state.department)+'"><button type="button" data-division-kind="internal" data-division="'+esc(state.department)+'" aria-pressed="'+!state.registerKey+'">All Internal records</button>'+choices.map(([key,label,direction])=>
+    '<button type="button" data-register-key="'+key+'" data-direction="'+direction+'" data-division="'+esc(state.department)+'" aria-pressed="'+(state.registerKey===key&&state.internalDirection===direction)+'">'+label+'</button>').join('')+'</div>';
 }
 function render() {
+  const sidebarScroll=document.querySelector('.sidebar-navigation')?.scrollTop||0;
   const u=state.user;
   $('app').innerHTML='<header class="app-header"><div class="header-right"><div class="header-profile">'+icon('user')+'<span>'+esc(u.name)+' · '+esc(u.department)+'</span></div></div></header><div class="workspace">'+
     '<aside class="sidebar"><div class="sidebar-navigation"><div class="sidebar-identity"><img src="/assets/ncsc-official-logo.webp" alt="Official NCSC seal"><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong><span>Regional Office I</span></div><p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation"><div class="nav-section nav-section-primary">'+navItem('dashboard','Dashboard','grid')+navItem('documents',editor()?'Document Register':'Assigned documents','file',state.rows.filter(inPeriod).length)+'</div>'+
     '<div class="nav-section nav-section-registers">'+['internal','external'].map(kind=>'<div class="register-nav"><button type="button" class="nav-item register-toggle" data-toggle-register="'+kind+'" aria-expanded="'+state[kind+'Open']+'" aria-controls="'+kind+'Worksheets">'+icon('folder')+'<strong>'+ (kind==='internal'?'Internal':'External')+'</strong><span class="nav-chevron">'+icon('chevron')+'</span></button><div id="'+kind+'Worksheets" class="worksheet-links" '+(!state[kind+'Open']?'hidden':'')+'>'+registerLinks(kind)+'</div></div>').join('')+'</div>'+
-    (u.role==='staff'?'<div class="nav-section">'+['personal','department','interdivision'].map((scope,i)=>'<button class="nav-item" data-inbox-scope="'+scope+'">'+icon(i===0?'user':'folder')+['My Assignments','Division Inbox','Inter-Division Routing'][i]+'</button>').join('')+'</div>':'<div class="nav-section nav-section-records"><button class="nav-item register-toggle" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(d=>'<div class="division-nav"><button class="nav-item" data-department="'+esc(d.code)+'">'+icon('folder')+esc(d.code)+'</button><div class="division-register-links"><button data-division-kind="internal" data-division="'+esc(d.code)+'">Internal</button><button data-division-kind="external" data-division="'+esc(d.code)+'">External</button></div></div>').join('')+'</div>'+ (editor()?navItem('imports','Imported Files','upload'):'')+'</div>')+
+    (u.role==='staff'?'<div class="nav-section">'+['personal','department','interdivision'].map((scope,i)=>'<button class="nav-item" data-inbox-scope="'+scope+'">'+icon(i===0?'user':'folder')+['My Assignments','Division Inbox','Inter-Division Routing'][i]+'</button>').join('')+'</div>':'<div class="nav-section nav-section-records"><button class="nav-item register-toggle" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(divisionNavigation).join('')+'</div>'+ (editor()?navItem('imports','Imported Files','upload'):'')+'</div>')+
     '<div class="nav-settings"><button class="nav-item register-toggle" data-action="settings" aria-expanded="'+state.settingsOpen+'" aria-controls="settingsMenu">'+icon('settings')+'Settings<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="settingsMenu" class="settings-items" '+(!state.settingsOpen?'hidden':'')+'>'+(u.role==='admin'?navItem('accounts','Account Management','users'):'')+'<button class="nav-item" data-action="password">'+icon('lock')+'Change password</button><button class="nav-item" data-action="guide">'+icon('help')+'User Guide</button>'+(editor()?navItem('deleted','Deleted Documents','trash'):'')+'</div></div></nav></div><div class="sidebar-bottom"><div class="profile"><span class="avatar">'+esc(u.department)+'</span><div><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.department)+'</small></div></div><button class="nav-item logout-item" data-action="logout">'+icon('logout')+'Log out</button></div></aside><main class="content" id="content" data-page="'+esc(state.page)+'"></main></div>';
   if(state.page==='dashboard')renderDashboard();else if(state.page==='imports')renderImports();else if(state.page==='accounts')renderAccounts();else renderDocuments();
+  document.querySelector('.sidebar-navigation').scrollTop=sidebarScroll;
 }
 function pageHeading(title, subtitle, actionsMarkup = '') {
   if (title === 'Dashboard') {
@@ -408,7 +423,7 @@ function renderDocuments() {
     button('Refresh', 'refresh', '', 'refresh'));
   $('content').innerHTML = pageHeading(state.department&&state.registerKind?state.department+' — '+title:title, deleted ? 'Restore documents, or permanently delete them with administrator access.' :
     state.department ? departmentName(state.department) : 'Review, route, and track correspondence across the regional office.', actionsMarkup) +
-    (!deleted ? statsMarkup() : '') + (state.department?'<div class="division-scope-tabs" role="group" aria-label="Division document register">'+[['','All documents'],['internal','Internal'],['external','External']].map(([key,label])=>'<button type="button" data-division-kind="'+key+'" data-division="'+esc(state.department)+'" aria-pressed="'+(state.registerKind===key)+'">'+label+'</button>').join('')+'</div>':'') + '<section class="card workspace-panel records-panel">' +
+    (!deleted ? statsMarkup() : '') + (state.department?'<div class="division-scope-tabs" role="group" aria-label="Division document register">'+[['','All documents'],['internal','Internal'],['external','External']].map(([key,label])=>'<button type="button" data-division-kind="'+key+'" data-division="'+esc(state.department)+'" aria-pressed="'+(state.registerKind===key)+'">'+label+'</button>').join('')+'</div>':'') + divisionWorksheetFilters() + '<section class="card workspace-panel records-panel">' +
     '<div class="card-head"><div><h2>' + (deleted ? 'Recently deleted' : 'Tracking matrix') +
     '</h2><small>Worksheet columns retain their original order and values.</small></div><div class="tools">' +
     ((deleted ? state.deleted : state.rows).length ? button(isSelecting() ? 'Done selecting' : 'Select documents', 'selectmode', isSelecting() ? 'primary' : '', 'file') +
@@ -420,6 +435,7 @@ function renderDocuments() {
       '</select><div class="tools filter-actions">' + button('Refresh', 'refresh', '', 'refresh') + button('Clear', 'clear', 'link') + '</div></div>' +
       '<div id="selectionBar"></div><div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable tracking matrix"><table id="matrix"><thead id="matrixHead"></thead><tbody id="rows"></tbody></table></div>' +
       '<div class="table-foot"><span id="rowCount"></span><span>Scroll horizontally to view all columns</span></div>' : emptyMarkup(deleted)) + '</section>';
+  if($('divisionWorksheetFilter'))$('divisionWorksheetFilter').onchange=e=>navigateWorkspace({registerKey:e.target.value,internalDirection:'',collection:'',sortColumn:''});
   if ($('search')) {
     drawRows();
     $('search').oninput = e => { state.query = e.target.value; drawRows(); };
@@ -459,8 +475,8 @@ function drawRows() {
     previousMonth=month;
     return heading+'<tr class="'+(selection.has(r.id)?'selected-row':'')+'" '+(picking?'data-select-row="'+r.id+'" tabindex="0" aria-selected="'+selection.has(r.id)+'"':'')+'>'+
     '<td class="row-number-cell"><span class="row-number '+(selection.has(r.id)?'picked':'')+'">'+esc(rowNumber(r,index))+'</span></td>'+
-    fields.map(column => '<td'+(column===r.mappings.subject?' class="cell-subject"':column===r.mappings.reference?' class="ref"':'')+'>'+
-      (column==='MOV 1'||column==='MOV 2'?movMarkup(r,column):column===r.mappings.status?pill(r.preserve_source?mapped(r,'status'):statusOf(r)):column===r.mappings.assigned?esc(r.cells[column]||'')+((r.assigned_personnel?.length||r.assigned_staff)?'<small class="assigned-person">'+esc((r.assigned_personnel||[r.assigned_staff]).map(p=>p.name).join(', '))+'</small>':''):
+    fields.map(column => '<td'+(isMovColumn(column)?' class="mov-cell"':column===r.mappings.subject?' class="cell-subject"':column===r.mappings.reference?' class="ref"':'')+'>'+
+      (isMovColumn(column)?movMarkup(r,column):column===r.mappings.status?pill(r.preserve_source?mapped(r,'status'):statusOf(r)):column===r.mappings.assigned?esc(r.cells[column]||'')+((r.assigned_personnel?.length||r.assigned_staff)?'<small class="assigned-person">'+esc((r.assigned_personnel||[r.assigned_staff]).map(p=>p.name).join(', '))+'</small>':''):
        column===r.mappings.subject?'<div class="document-subject">'+newBadge(r)+( !deleted&&!picking?'<button class="subject-link" data-record="'+r.id+'">'+esc(r.cells[column]||'')+'</button>':esc(r.cells[column]||''))+'</div>':esc(r.cells[column]||''))+'</td>').join('')+
     '<td class="action-cell">'+(picking?'<span class="row-prompt">'+(selection.has(r.id)?'Selected':'Click row to select')+'</span>':deleted?'<div class="row-actions"><button class="btn edit-button" data-restore="'+r.id+'">Restore</button>'+(state.user.role==='admin'?'<button class="btn danger" data-purge-record="'+r.id+'" title="Delete permanently">Delete</button>':'')+'</div>':
       '<div class="row-actions"><button class="btn view-button" data-record="'+r.id+'" aria-label="View '+esc(refOf(r))+'">View</button>'+(state.user.role!=='viewer'?'<button class="btn edit-button" data-edit-record="'+r.id+'" aria-label="Edit '+esc(refOf(r))+'">Edit</button>':'')+'</div>')+'</td></tr>';}).join('') ||
@@ -656,13 +672,19 @@ function mappingDialog(id) {
 function fileLink(file) {
   return '<a href="/api/file/'+file.id+'" data-file-id="'+file.id+'" data-file-name="'+esc(file.name)+'">'+esc(file.name)+'</a>';
 }
+function isMovColumn(column) {
+  return /^(movs?[12]?|repliedmovs|meansofverification[12]?)$/.test(normalize(column));
+}
+function compactLinkLabel(value) {
+  const text=String(value||'');return text.length>42?text.slice(0,39)+'...':text;
+}
 function movMarkup(record,column,filesOnly=false) {
   const all = record.movs?.[column] || [];
   const entries = all.filter(entry => !filesOnly || entry.type === 'file');
   if (!entries.length) return filesOnly ? '' : '<span class="muted">—</span>';
   return '<div class="mov-items">' + entries.map(entry =>
     '<div class="mov-item">' + (entry.type === 'file' ? icon('file') : '') +
-    (entry.url ? '<a href="'+esc(entry.url)+'" data-mov-record="'+record.id+'" data-mov-column="'+esc(column)+'" data-mov-index="'+all.indexOf(entry)+'">'+esc(entry.name)+'</a>' : '<span>'+esc(entry.name)+'</span>') +
+    (entry.url ? '<a href="'+esc(entry.url)+'"'+(entry.type==='link'?' class="mov-link" title="'+esc(entry.url)+'" aria-label="'+esc(entry.name)+'"':'')+' data-mov-record="'+record.id+'" data-mov-column="'+esc(column)+'" data-mov-index="'+all.indexOf(entry)+'">'+esc(entry.type==='link'?compactLinkLabel(entry.name):entry.name)+'</a>' : '<span>'+esc(entry.name)+'</span>') +
     '</div>').join('') + '</div>';
 }
 function attachmentSummary(record) {
@@ -851,7 +873,7 @@ function renderRecord(tab = 'details') {
     const index=r.columns.indexOf(column);
     if (column === r.mappings.reference && !r.preserve_source) return '';
     const value = isRowNumber(column) ? rowNumber(r) : column===r.mappings.status&&!r.preserve_source ? canonicalStatus(state.draft?.[column]) : state.draft?.[column] || '';
-    const evidence = ['MOV 1','MOV 2'].includes(column);
+    const evidence = isMovColumn(column);
     if (!state.editing || !writable.has(column)) {
       return '<div class="display-field" data-field-kind="'+fieldKind(column,r.mappings)+'"><span class="field-label">' + esc(isRowNumber(column)?'No.':column) + '</span><div class="display-value">' +
         (evidence ? movMarkup(r,column) : esc(value || '—')) + '</div></div>';
@@ -1341,7 +1363,7 @@ document.addEventListener('click', async e => {
   try {
     if(target.hasAttribute('data-sort-date')){state.sortColumn=target.dataset.sortDate;drawRows();return;}
     if(target.hasAttribute('data-division-kind')){navigateWorkspace({page:'documents',department:target.dataset.division,registerKind:target.dataset.divisionKind,registerKey:'',internalDirection:'',collection:'',sortColumn:'',query:'',status:'',inboxScope:'all'});return;}
-    if(target.dataset.registerKey){const item=state.catalog.find(t=>t.key===target.dataset.registerKey);navigateWorkspace({page:'documents',registerKind:item.kind,registerKey:item.key,internalDirection:target.dataset.direction||'',sortColumn:'',collection:'',department:'',inboxScope:'all',query:'',status:''});return;}
+    if(target.dataset.registerKey){const item=state.catalog.find(t=>t.key===target.dataset.registerKey);navigateWorkspace({page:'documents',registerKind:item.kind,registerKey:item.key,internalDirection:target.dataset.direction||'',sortColumn:'',collection:'',department:target.dataset.division||'',inboxScope:'all',query:'',status:''});return;}
     if(target.dataset.toggleRegister){state[target.dataset.toggleRegister+'Open']=!state[target.dataset.toggleRegister+'Open'];render();return;}
     if(target.dataset.action==='chooseregister'){const key=$('newRegisterKey').value;const item=state.catalog.find(t=>t.key===key);state.registerKey=key;state.registerKind=item.kind;state.internalDirection='';state.sortColumn='';state.collection='';return newDocument();}
     if (target.dataset.removeSelected) {documentSelection().delete(target.dataset.removeSelected);drawRows();return;}

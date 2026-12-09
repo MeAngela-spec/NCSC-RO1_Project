@@ -245,6 +245,7 @@
   function actionMenu(group) {
     if(menus.has(group))return;
     const items=[...group.children].filter(el=>el.matches('button,a.btn[href]')&&
+      !['selectmode','selectimports','adddepartment','addaccount'].includes(el.dataset.action)&&
       !(group.closest('.page-heading')&&['new','import'].includes(el.dataset.action))).sort((a,b)=>Number(a.classList.contains('danger'))-Number(b.classList.contains('danger')));
     if(!items.length||items.length<2&&!group.matches('.row-actions,.account-actions'))return;
     const row=group.closest('tr'),source=group.closest('.source-card'),card=group.closest('.card');

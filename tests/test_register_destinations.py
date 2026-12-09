@@ -90,6 +90,15 @@ class DestinationTests(unittest.TestCase):
         new=self.admin.request('/api/record/'+created['id'])
         self.assertEqual(new['cells']['SUBJECT'],'TRAVEL ORDER NO. 2026-01-08')
         self.assertEqual(self.admin.request('/api/record/'+row['id'])['cells'],row['cells'])
+    def test_original_mov_headings_keep_complete_links_and_export_values(self):
+        url='https://mail.google.com/mail/u/0/#inbox/'+'fictional-id-'*12
+        raw=('Subject,MOVS,REPLIED/MOVS\nFictional evidence,'+url+','+url+'\n').encode()
+        preview=self.admin.request('/api/preview',{'target_kind':'external','target_key':'external-3'},upload=('Fictional MOVs.csv',raw))
+        self.imported(preview);row=self.admin.request('/api/register')[0]
+        for column in ('MOVS','REPLIED/MOVS'):
+            self.assertEqual(row['cells'][column],url)
+            self.assertEqual(row['movs'][column][0],{'name':url,'url':url,'type':'link'})
+            self.assertEqual(self.service.backend.export_value(row,column),url)
     def test_new_directions_and_classification_batch_are_atomic(self):
         ids=[]
         for direction in ('incoming','outgoing'):

@@ -599,6 +599,9 @@ def get_record(c, rid):
     result["movs"] = {column:mov_entries(result["cells"].get(column, ""),
                         [f for f in record_files if f["kind"].upper().startswith("MOV") and f["slot"] == slot])
                       for slot,column in [(1,"MOV 1"),(2,"MOV 2")]}
+    for column in result['columns']:
+        if column not in result['movs'] and re.fullmatch(r'(movs?[12]?|repliedmovs|meansofverification[12]?)',norm(column)):
+            result['movs'][column]=mov_entries(result['cells'].get(column,''),[])
     source=c.execute("SELECT info FROM record_sources WHERE record_id=?",(rid,)).fetchone()
     result["source"] = source_summary(json.loads(source["info"])) if source else None
     result["departments"] = assigned_departments(result["cells"].get(result["mappings"].get("assigned"), ""), department_catalog(c))

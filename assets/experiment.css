@@ -96,3 +96,33 @@
  @media (max-width:800px) {body[data-workspace] #app:has(.workspace){display:block;height:auto;}body[data-workspace] .app-header{height:58px;}body[data-workspace] .sidebar{height:auto;max-height:540px;padding:18px 18px 55px;border-radius:0 0 20px 20px;}body[data-workspace] .sidebar-navigation{overflow:auto;}body[data-workspace] .sidebar nav{display:flex;flex-direction:column;align-items:stretch;}body[data-workspace] .sidebar-identity>span{justify-content:center;}body[data-workspace] .sidebar-identity{display:flex;flex-direction:column;align-items:center;text-align:center;}body[data-workspace] .sidebar-identity img{width:58px;height:58px;}body[data-workspace] .sidebar-identity span::before,body[data-workspace] .sidebar-identity span::after{content:'';}body[data-workspace] .sidebar-bottom{display:grid;grid-template-columns:minmax(0,1fr) auto;}body[data-workspace] .sidebar::after{content:none;}body[data-workspace] .content{padding:16px;}body[data-workspace] .register-overview{grid-template-columns:1fr;}body[data-workspace] .desk-divisions{grid-column:auto;}body[data-workspace] .desk-dashboard{overflow:visible;}body[data-workspace] .work-queue{min-height:250px;}body[data-workspace] .page-heading>.tools{justify-content:flex-start;}body[data-workspace] .import-destination{grid-template-columns:1fr;} }
  @media (prefers-reduced-motion:reduce) {body[data-workspace] .btn{transition:none;transform:none;} }
 }
+
+/* Division hierarchy and compact supporting links stay within the workspace. */
+@media screen {
+ body[data-workspace] .division-register { margin:3px 0 5px 10px;border-radius:9px; }
+ body[data-workspace] .division-register[open] { background:linear-gradient(135deg,#ffffff0b,#a5c8ff08); }
+ body[data-workspace] .division-register > summary { display:flex;align-items:center;gap:8px;padding:8px;color:#dce9ff;font-size:12px;line-height:1.4;list-style:none;cursor:pointer;border-radius:8px; }
+ body[data-workspace] .division-register > summary::-webkit-details-marker { display:none; }
+ body[data-workspace] .division-register > summary:hover { background:#ffffff12; }
+ body[data-workspace] .division-register > summary > span { flex:1; }
+ body[data-workspace] .division-register > summary > svg { width:15px;height:15px;flex:none; }
+ body[data-workspace] .division-register > summary > svg:last-child { width:13px;transition:transform .15s; }
+ body[data-workspace] .division-register[open] > summary > svg:last-child { transform:rotate(90deg); }
+ body[data-workspace] .division-worksheet-links { max-height:220px;overflow:auto;padding:0 3px 4px 9px;scrollbar-width:thin; }
+ body[data-workspace] .sidebar .division-worksheet-links .nav-item { font-size:11px!important;min-height:32px;padding:6px;gap:6px; }
+ body[data-workspace] .sidebar .division-worksheet-links .nav-item > svg { width:14px;height:14px; }
+ body[data-workspace] .division-correspondence-tabs { display:flex;flex-wrap:wrap;gap:6px;flex:none;margin:0 0 12px; }
+ body[data-workspace] .division-correspondence-tabs button { padding:7px 11px;border:1px solid #d4dfef;border-radius:8px;color:#315578;background:linear-gradient(135deg,#fff,#eff5ff);font-size:12px; }
+ body[data-workspace] .division-correspondence-tabs button[aria-pressed=true] { color:#fff;background:linear-gradient(135deg,#397bd2,#245494);border-color:#2b60a5; }
+ body[data-workspace] .division-worksheet-filter { flex:none;margin:0 0 12px; }
+ body[data-workspace] .division-worksheet-filter label { display:flex;align-items:center;gap:10px;max-width:100%;font-size:12px;color:#355478; }
+ body[data-workspace] .division-worksheet-filter .ui-control { width:360px;max-width:100%;min-width:0; }
+ body[data-workspace] .division-worksheet-filter .ui-trigger { min-height:36px;font-size:12px; }
+ body[data-workspace] .mov-item { min-width:0; }
+ body[data-workspace] .mov-link { display:block;min-width:0;max-width:min(100%,32ch);white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+ body[data-workspace] #matrix td.mov-cell { min-width:210px;white-space:normal; }
+ body[data-workspace] #matrix .mov-cell .mov-items { max-width:240px; }
+ body[data-workspace] .mov-item svg { flex:none; }
+ @media (max-width:600px) {body[data-workspace] .division-worksheet-filter label{align-items:stretch;flex-direction:column;gap:5px;}body[data-workspace] .division-worksheet-filter .ui-control{width:100%;} }
+ @media (prefers-reduced-motion:reduce) {body[data-workspace] .division-register > summary > svg:last-child{transition:none;} }
+}

@@ -1,3 +1,23 @@
+9 DECEMBER 2026 - 0.5.2 - EXPERIMENT: DIVISION SUBREGISTERS AND VISIBLE CONTROLS
+
+Each Division has Internal > Incoming / Outgoing / Travel Orders and External >
+the original worksheets. Sidebar navigation and page filters retain the division
+and existing Year/Date context. Back restores the selected division and worksheet.
+The original catalog, worksheet columns, assignments and privacy rules remain.
+
+Add new division and Add personnel account are visible in Account Management.
+Select documents / Done selecting remain outside menus across document lists,
+including Deleted Documents. Other row actions retain their existing menus.
+
+MOV links have compact, single-line display labels. Their complete URL remains
+in the link destination, tooltip, supporting-link preview and original export data.
+Original MOV, MOVS and REPLIED/MOVS fields are supported alongside MOV 1 / MOV 2.
+No source cells are shortened or rewritten. No test data is bundled. The official
+seal, protected login and routing-slip template are unchanged. Experiment only.
+Installer version: 0.5.2.
+
+--- PREVIOUS UPDATES ---
+
 9 DECEMBER 2026 - 0.5.1 - EXPERIMENT: REGISTER SEPARATION AND RESTORED SIDEBAR
 
 Experiment branch only. Main and the protected login presentation are unchanged.
