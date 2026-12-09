@@ -1351,7 +1351,8 @@ document.addEventListener('click', async e => {
     try {
       if (attachment.dataset.fileId) await viewEvidence({name:attachment.dataset.fileName,url:attachment.href,type:'file'});
       else {
-        const record = state.rows.find(r=>r.id===attachment.dataset.movRecord) || state.record;
+        const record = [...state.rows,...state.deleted].find(r=>r.id===attachment.dataset.movRecord) || (state.record?.id===attachment.dataset.movRecord?state.record:null);
+        if(!record)throw Error('Refresh this list and open the supporting link again.');
         const entry = record.movs[attachment.dataset.movColumn][Number(attachment.dataset.movIndex)];
         await viewEvidence(entry);
       }
