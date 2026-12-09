@@ -82,6 +82,14 @@ class DestinationTests(unittest.TestCase):
         self.assertEqual(rows[0]['date_values']['DATE RELEASED'],'2026-12-31')
         self.service.backend.init()
         self.assertTrue(all(not r['internal_direction'] for r in self.admin.request('/api/register')))
+    def test_reclassified_legacy_travel_numbers_are_included_in_monthly_sequence(self):
+        p=self.admin.request('/api/preview',{},upload=('Legacy travel.csv',b'Subject,Assigned to\nTRAVEL ORDER NO. 2026-01-07,OPS\n'));self.imported(p)
+        row=self.admin.request('/api/register')[0]
+        self.admin.request('/api/classify-records',{'items':[{'id':row['id'],'version':row['version']}],'register_key':'internal-2'})
+        created=self.admin.request('/api/new',{'register_key':'internal-2','travel_month':'2026-01','cells':{}})
+        new=self.admin.request('/api/record/'+created['id'])
+        self.assertEqual(new['cells']['SUBJECT'],'TRAVEL ORDER NO. 2026-01-08')
+        self.assertEqual(self.admin.request('/api/record/'+row['id'])['cells'],row['cells'])
     def test_new_directions_and_classification_batch_are_atomic(self):
         ids=[]
         for direction in ('incoming','outgoing'):

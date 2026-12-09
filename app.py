@@ -1640,8 +1640,9 @@ class Handler(BaseHTTPRequestHandler):
                         if not re.fullmatch(r'20\d{2}-(0[1-9]|1[0-2])',month):raise ValueError('Choose a Travel Order month.')
                         # The write transaction serializes concurrent monthly number allocation.
                         numbers=[]
-                        for entry in c.execute("SELECT r.cells FROM records r JOIN collections c ON c.id=r.collection_id WHERE COALESCE(NULLIF(r.register_override,''),c.register_key)=?",(item['key'],)):
-                            match=re.search(r'(?<!\d)'+re.escape(month)+r'-(\d+)(?!\d)',json.loads(entry['cells']).get(subject,''))
+                        for entry in c.execute("SELECT r.cells,c.mappings FROM records r JOIN collections c ON c.id=r.collection_id WHERE COALESCE(NULLIF(r.register_override,''),c.register_key)=?",(item['key'],)):
+                            source_subject=json.loads(entry['mappings']).get('subject',subject)
+                            match=re.search(r'(?<!\d)'+re.escape(month)+r'-(\d+)(?!\d)',json.loads(entry['cells']).get(source_subject,''))
                             if match:numbers.append(int(match[1]))
                         cells[subject]='TRAVEL ORDER NO. '+month+'-'+str(max(numbers,default=0)+1).zfill(2)
                     if not cells[subject].strip():raise ValueError('Enter a document subject.')
