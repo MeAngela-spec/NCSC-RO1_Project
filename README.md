@@ -5,14 +5,34 @@ Python document routing and tracking for NCSC Regional Office I. The starting
 source is the `NCSC_RO1.zip` supplied on 24 November 2026. Existing document
 flows, NCSC assets, routing-slip template and sample files are retained.
 
-## Experiment — Dual Register Desk (0.5.0)
+## Experiment — Dual Register Desk (0.5.1)
 
 This version is published only on `Experiment`. The `main` branch is unchanged.
-It follows the selected Draft 04 desktop workspace: navy icon rail, blue gradient
-navigation, Internal/External register panels, the existing accented summary cards
-and pastel folders, and a scrollable Work Queue. The supplied official NCSC WebP
+It retains the current Internal/External navigation in the original navy Floating
+Sections sidebar, with curved outer corners, the supplied centered seal and agency
+identity, translucent menu groups and the lower profile card. The top header uses
+layered blue waves and a red accent. Existing accented summary cards, pastel folders
+and the scrollable Work Queue remain. The header shows name/office only; logout
+is in the sidebar, with a red confirmation action. The supplied official NCSC WebP
 seal is bundled unchanged. Login geometry is retained; only card shadow/gradient
 were refined.
+
+Incoming and Outgoing are separate Internal views of the original
+`INCOMING_OUTGOING` sheet. Direction is stored separately from source cells;
+new documents and imports use the selected direction. Existing combined rows
+without a direction appear under **Needs classification**. Records officers can
+use **Select documents → Set register / direction** to classify a batch or correct
+an older misplaced import, without rewriting its cells, files or assignments.
+Neither TYPE nor DATE RELEASED is used to guess direction. Divisions offer
+Internal and External tabs within the selected division's authorized records.
+
+Imports carry their destination from the open register through preview,
+header re-reading and confirmation. Recognized worksheets from the other register
+are rejected before importing anything. For an unrecognized file, explicitly
+choose its Internal/External worksheet. Source columns and blank values remain.
+Document lists, Work Queue and exported matrices use oldest dates first; date
+column headings sort that column oldest first. Travel months run January to
+December. Original row numbers, references and date text are unchanged.
 
 The register catalog contains definitions only, with zero seeded documents:
 

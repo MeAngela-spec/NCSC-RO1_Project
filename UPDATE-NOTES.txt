@@ -1,3 +1,31 @@
+9 DECEMBER 2026 - 0.5.1 - EXPERIMENT: REGISTER SEPARATION AND RESTORED SIDEBAR
+
+Experiment branch only. Main and the protected login presentation are unchanged.
+The original navy Floating Sections sidebar retains the current register content,
+curved corners, official seal, agency identity, glass menu groups and profile card.
+The top header now has layered blue waves and a red accent, with name/office only.
+Logout remains in the sidebar; its exit icon and confirmation action are red.
+
+Incoming and Outgoing are separate views of the original Internal sheet. Direction
+is metadata, not an added spreadsheet column. Existing rows remain under Needs
+classification until assigned a direction. Select documents > Set register /
+direction can classify a batch or repair a prior misplaced import, retaining cells,
+files, assignments and history. Stale selections are rejected before any changes.
+Divisions have Internal/External views that keep the selected division and access.
+
+Import destinations are bound on the server during preview and retained through
+header re-reading and confirmation. A recognized workbook from the opposite
+register is rejected before import; unknown layouts need an explicit destination.
+New manual documents use their full source-template layout even after a shorter
+file has been imported. No test records or office data are bundled.
+
+Records, Work Queue and matrices sort oldest dates first. Date column headings
+provide oldest-first sorting for that field; Travel months run January to December.
+Original worksheet columns, date text, source row numbers and references remain.
+Installer version is 0.5.1 and retains the separate Experiment workspace/shortcuts.
+
+--- PREVIOUS UPDATES ---
+
 9 DECEMBER 2026 - 0.5.0 - EXPERIMENT: DUAL REGISTER DESK
 
 Experiment branch only. Main is unchanged.

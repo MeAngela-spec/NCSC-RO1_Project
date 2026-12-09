@@ -24,6 +24,7 @@ import urllib.parse
 import uuid
 import ipaddress
 from datetime import date, datetime
+from datetime import datetime as DateParser
 from contextlib import contextmanager
 from email.parser import BytesParser
 from email.policy import default
@@ -31,6 +32,7 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from render_cache import RenderCache
 from register_catalog import CATALOG, definition, by_sheet, source_mapping, source_dataset
+from register_scope import bind_destination, direction_for
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "vendor"))
@@ -119,6 +121,10 @@ def init():
             c.execute("ALTER TABLE records ADD COLUMN assignments TEXT")
         if "routing_revision" not in record_columns:
             c.execute("ALTER TABLE records ADD COLUMN routing_revision INTEGER NOT NULL DEFAULT 1")
+        if 'internal_direction' not in record_columns:
+            c.execute("ALTER TABLE records ADD COLUMN internal_direction TEXT NOT NULL DEFAULT ''")
+        if 'register_override' not in record_columns:
+            c.execute("ALTER TABLE records ADD COLUMN register_override TEXT NOT NULL DEFAULT ''")
         if "comment_text" not in record_columns:
             c.execute("ALTER TABLE records ADD COLUMN comment_text TEXT NOT NULL DEFAULT ''")
         file_columns = {row["name"] for row in c.execute("PRAGMA table_info(files)")}
@@ -134,6 +140,10 @@ def init():
         collection_columns = {row['name'] for row in c.execute('PRAGMA table_info(collections)')}
         if 'register_key' not in collection_columns:
             c.execute("ALTER TABLE collections ADD COLUMN register_key TEXT NOT NULL DEFAULT ''")
+        # Recover only recognized worksheet names; never guess from document content.
+        for row in c.execute("SELECT id,name FROM collections WHERE register_key='' ").fetchall():
+            original = by_sheet(row['name'].split(' · ')[-1])
+            if original:c.execute('UPDATE collections SET register_key=? WHERE id=?',(original['key'],row['id']))
         migrate_columns(c)
         c.execute("""CREATE TABLE IF NOT EXISTS imports(
             token TEXT PRIMARY KEY, collections TEXT NOT NULL)""")
@@ -409,7 +419,7 @@ def unique_headers(values):
         result.append(candidate)
     return result
 
-def parse_file(filename, raw, header_override=None):
+def parse_file(filename, raw, header_override=None, preserve_layout=False):
     suffix = Path(filename).suffix.lower()
     datasets, warnings = [], []
     if suffix == ".xlsx":
@@ -482,6 +492,9 @@ def parse_file(filename, raw, header_override=None):
         warnings.append("This file is retained as an attachment. Its internal layout is not parsed.")
     for dataset in datasets:
         if dataset.get('preserve_source'):
+            continue
+        if preserve_layout and suffix in ('.xlsx','.csv'):
+            dataset['mappings']=source_mapping(dataset['columns'])
             continue
         headers, cells = normalize_table(dataset["columns"], dataset["rows"])
         for index, row in enumerate(cells, 1):
@@ -601,6 +614,7 @@ def get_record(c, rid):
     result["assigned_personnel"] = [dict(member) for uid in result["assigned_user_ids"]
         if (member := c.execute("SELECT id,name,username,department,active,archived_at FROM users WHERE id=?",(uid,)).fetchone())]
 
+    result['register_key'] = result.get('register_override') or result['register_key']
     template = definition(result['register_key'])
     result['register_kind'] = template['kind'] if template else 'external'
     result['worksheet_name'] = template['name'] if template else result['collection_name']
@@ -610,6 +624,9 @@ def get_record(c, rid):
     result['travel_month'] = travel[1]+'-'+travel[2] if travel else ''
     result["year"] = record_year(result)
     result["routed_date"] = record_date(result)
+    result['date_values'] = {h:normalized_date(value) for h,value in result['cells'].items()
+        if any(word in norm(h) for word in ('date','deadline','hardcopyrouted'))}
+    result['sort_date'] = (result.get('travel_month')+'-01' if result.get('travel_month') else result['routed_date']) or '9999-12-31'
     return result
 
 def record_year(record):
@@ -630,6 +647,11 @@ def record_date(record):
     value = str(record["cells"].get(record["mappings"].get("hard"), "") or "").strip()
     if not value:
         value = str(record["created"])
+    return normalized_date(value)
+
+def normalized_date(value):
+    value=str(value or '').strip()
+    if not value:return ''
     try:
         return date.fromisoformat(value[:10]).isoformat()
     except ValueError:
@@ -637,7 +659,7 @@ def record_date(record):
     for pattern in ("%m/%d/%Y", "%m/%d/%y", "%B %d, %Y", "%b %d, %Y",
                     "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y"):
         try:
-            return datetime.strptime(value, pattern).date().isoformat()
+            return DateParser.strptime(value, pattern).date().isoformat()
         except ValueError:
             continue
     return ""
@@ -785,6 +807,9 @@ def canonical_status(value):
                "forcomment":"For Comment", "forsignature":"For Signature"}
     return choices.get(norm(value), value or "For routing")
 
+class StaleSelectionError(ValueError):
+    """A selected record was changed or removed after the list was loaded."""
+
 def batch_records(c, user, items, deleted):
     if not isinstance(items, list) or not 1 <= len(items) <= 10000:
         raise ValueError("Select between 1 and 10,000 documents.")
@@ -794,7 +819,7 @@ def batch_records(c, user, items, deleted):
             raise ValueError("The selection contains invalid or duplicate documents.")
         record = get_record(c, item["id"])
         if bool(record["deleted_at"]) != deleted or item.get("version") != record["version"]:
-            raise ValueError("A selected document changed. Refresh and select again. No documents were changed.")
+            raise StaleSelectionError("A selected document changed. Refresh and select again. No documents were changed.")
         if not department_access(user, record):
             raise PermissionError("One of the selected documents is outside your access.")
         records.append(record)
@@ -1126,7 +1151,7 @@ class Handler(BaseHTTPRequestHandler):
     def get(self):
         parsed = urllib.parse.urlparse(self.path)
         path, query = parsed.path, urllib.parse.parse_qs(parsed.query)
-        if path in ("/", "/assets/experiment.css", "/assets/ncsc-official-logo.webp", "/assets/style.css", "/assets/workspace.css", "/assets/ui.js", "/assets/login.css", "/assets/app.js", "/assets/logo.jpg", "/assets/ncsc-banner.jpg", "/assets/login-photo.jpg", "/assets/login-seniors.png", "/assets/login-background.jpg", "/assets/ncsc-official-logo.jpg", "/assets/login-waves.svg", "/assets/login-geometric.png", "/assets/printing.js", "/assets/matrix-letterhead.png", "/assets/matrix-print.js"):
+        if path in ("/", "/assets/workspace-header.svg", "/assets/experiment.css", "/assets/ncsc-official-logo.webp", "/assets/style.css", "/assets/workspace.css", "/assets/ui.js", "/assets/login.css", "/assets/app.js", "/assets/logo.jpg", "/assets/ncsc-banner.jpg", "/assets/login-photo.jpg", "/assets/login-seniors.png", "/assets/login-background.jpg", "/assets/ncsc-official-logo.jpg", "/assets/login-waves.svg", "/assets/login-geometric.png", "/assets/printing.js", "/assets/matrix-letterhead.png", "/assets/matrix-print.js"):
             file = ROOT / ("index.html" if path == "/" else path.lstrip("/"))
             self.respond(200, file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream")
             return
@@ -1180,7 +1205,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(200, CATALOG)
             elif path == "/api/collections":
                 collections = []
-                for row in c.execute("SELECT * FROM collections ORDER BY created DESC"):
+                for row in c.execute("SELECT * FROM collections ORDER BY created ASC"):
                     item = dict(row)
                     item["columns"] = json.loads(item["columns"])
                     item["mappings"] = json.loads(item["mappings"])
@@ -1199,11 +1224,11 @@ class Handler(BaseHTTPRequestHandler):
                 clause = "IS NOT NULL" if deleted else "IS NULL"
                 records = [get_record(c, row["id"]) for row in c.execute(
                     "SELECT id FROM records WHERE deleted_at " + clause + " ORDER BY rowid DESC")]
-                self.respond(200, [receipt_state(c,user,r) for r in records if department_access(user, r)])
+                self.respond(200, [receipt_state(c,user,r) for r in sorted(records,key=lambda r:(r['sort_date'],r['created'],r['id'])) if department_access(user, r)])
             elif path == "/api/records":
                 cid = query.get("collection", [""])[0]
                 records = [get_record(c, row["id"]) for row in c.execute("SELECT id FROM records WHERE collection_id=? AND deleted_at IS NULL ORDER BY rowid", (cid,))]
-                self.respond(200, [receipt_state(c,user,r) for r in records if department_access(user, r)])
+                self.respond(200, [receipt_state(c,user,r) for r in sorted(records,key=lambda r:(r['sort_date'],r['created'],r['id'])) if department_access(user, r)])
             elif path.startswith("/api/record/"):
                 r = get_record(c, path.split("/")[-1])
                 if not department_access(user, r):
@@ -1379,7 +1404,8 @@ class Handler(BaseHTTPRequestHandler):
             header = body.get("header") or None
             if header and str(header).startswith("{"):
                 header = json.loads(header)
-            result = parse_file(file["name"], file["data"], header)
+            result = parse_file(file["name"], file["data"], header, preserve_layout=body.get("target_kind") in ("internal","external"))
+            result = bind_destination(result, body.get('target_kind'), str(body.get('target_key') or ''), str(body.get('target_direction') or ''))
             temp_id = uuid.uuid4().hex
             (FILES / (temp_id + ".pending")).write_bytes(file["data"])
             (FILES / (temp_id + ".json")).write_text(json.dumps({"name": file["name"], "owner": user["id"], "result": result}), encoding="utf-8")
@@ -1519,7 +1545,7 @@ class Handler(BaseHTTPRequestHandler):
                         rid = uuid.uuid4().hex
                         if not preserved and not cells["Ref. No."]:
                             cells["Ref. No."] = next_reference(c)
-                        c.execute("INSERT INTO records(id,collection_id,cells,version,created) VALUES(?,?,?,?,?)", (rid, cid, json.dumps(cells), 1, now()))
+                        c.execute("INSERT INTO records(id,collection_id,cells,version,created,internal_direction) VALUES(?,?,?,?,?,?)", (rid, cid, json.dumps(cells), 1, now(),dataset.get('internal_direction','')))
                         event(c, rid, user, "Imported from " + metadata["name"])
                     fid = uuid.uuid4().hex
                     c.execute("INSERT INTO files(id,record_id,collection_id,name,path,kind) VALUES(?,?,?,?,?,?)", (fid, None, cid, metadata["name"], token + ".pending", "Original import"))
@@ -1528,6 +1554,21 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Select at least one worksheet or table.")
                 c.execute("INSERT INTO imports VALUES(?,?)", (token, json.dumps(imported)))
                 self.respond(200, {"collections": imported})
+            elif path == '/api/classify-records':
+                if not role_editor(user):raise PermissionError('Records administration access required.')
+                item=definition(body.get('register_key'))
+                if not item:raise ValueError('Choose a destination worksheet.')
+                direction=direction_for(item['key'],body.get('internal_direction'))
+                try:
+                    records=batch_records(c,user,body.get('items'),deleted=False)
+                except StaleSelectionError as error:
+                    self.respond(409,{'error':str(error)})
+                    return
+                for record in records:
+                    c.execute('UPDATE records SET register_override=?,internal_direction=?,version=version+1 WHERE id=?',
+                        (item['key'],direction,record['id']))
+                    event(c,record['id'],user,'Register classification: '+item['kind'].title()+' / '+item['name']+(' / '+direction.title() if direction else ''))
+                self.respond(200,{'ok':True,'count':len(records)})
             elif path == "/api/save":
                 if not may_edit(user):
                     self.respond(403, {"error": "Editing access required."})
@@ -1590,6 +1631,7 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get('register_key'):
                     item=definition(body['register_key'])
                     if not item:raise ValueError('Choose a valid worksheet.')
+                    direction=direction_for(item['key'],body.get('internal_direction'))
                     columns=item['columns'];mapping=source_mapping(columns)
                     cells={h:str(body.get('cells',{}).get(h,''))[:20000] for h in columns}
                     subject=mapping['subject']
@@ -1598,7 +1640,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not re.fullmatch(r'20\d{2}-(0[1-9]|1[0-2])',month):raise ValueError('Choose a Travel Order month.')
                         # The write transaction serializes concurrent monthly number allocation.
                         numbers=[]
-                        for entry in c.execute("SELECT r.cells FROM records r JOIN collections c ON c.id=r.collection_id WHERE c.register_key=?",(item['key'],)):
+                        for entry in c.execute("SELECT r.cells FROM records r JOIN collections c ON c.id=r.collection_id WHERE COALESCE(NULLIF(r.register_override,''),c.register_key)=?",(item['key'],)):
                             match=re.search(r'(?<!\d)'+re.escape(month)+r'-(\d+)(?!\d)',json.loads(entry['cells']).get(subject,''))
                             if match:numbers.append(int(match[1]))
                         cells[subject]='TRAVEL ORDER NO. '+month+'-'+str(max(numbers,default=0)+1).zfill(2)
@@ -1606,15 +1648,18 @@ class Handler(BaseHTTPRequestHandler):
                     cid=body.get('collection')
                     existing=c.execute('SELECT * FROM collections WHERE id=?',(cid,)).fetchone()
                     if existing and existing['register_key']!=item['key']:raise ValueError('Worksheet does not match the selected register.')
+                    if existing and json.loads(existing['columns'])!=columns:
+                        existing=None
                     if not existing:
-                        existing=c.execute('SELECT * FROM collections WHERE register_key=? ORDER BY created LIMIT 1',(item['key'],)).fetchone()
+                        existing=next((row for row in c.execute('SELECT * FROM collections WHERE register_key=? ORDER BY created',(item['key'],))
+                            if json.loads(row['columns'])==columns),None)
                     if existing:cid=existing['id']
                     else:
                         cid=uuid.uuid4().hex
                         c.execute('INSERT INTO collections(id,name,columns,mappings,created,register_key) VALUES(?,?,?,?,?,?)',
                             (cid,item['name'],json.dumps(columns),json.dumps(mapping),now(),item['key']))
                     rid=uuid.uuid4().hex
-                    c.execute('INSERT INTO records(id,collection_id,cells,version,created) VALUES(?,?,?,?,?)',(rid,cid,json.dumps(cells),1,now()))
+                    c.execute('INSERT INTO records(id,collection_id,cells,version,created,internal_direction) VALUES(?,?,?,?,?,?)',(rid,cid,json.dumps(cells),1,now(),direction))
                     event(c,rid,user,'Document Registered')
                     self.respond(200,{'id':rid,'collection':cid})
                     return

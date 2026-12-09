@@ -357,7 +357,7 @@ def by_sheet(name):
 
 def source_mapping(columns):
     aliases = {"subject":"subject", "hardcopyrouted":"hard", "datereceived":"hard",
-        "referenceno":"reference", "assignedto":"assigned", "forwardedto":"assigned",
+        "referenceno":"reference", "refno":"reference", "assignedto":"assigned", "forwardedto":"assigned",
         "requestedactions":"action", "status":"status"}
     return {aliases[key]:column for column in columns
             if (key:=re.sub(r"[^a-z0-9]", "", column.lower())) in aliases}

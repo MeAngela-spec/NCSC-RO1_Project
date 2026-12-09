@@ -45,6 +45,7 @@ def column_bands(columns):
 
 
 def matrix_html(records, requested_columns=None):
+    records=sorted(records,key=lambda r:r.get("sort_date","9999-12-31"))
     available = list(dict.fromkeys(column for record in records for column in record["columns"]))
     columns = requested_columns if isinstance(requested_columns, list) else available
     if any(not isinstance(column, str) or column not in ["No.", *available] for column in columns):

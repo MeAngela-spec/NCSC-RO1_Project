@@ -590,7 +590,7 @@ class DepartmentAndBatchTests(unittest.TestCase):
         imported=self.admin.request('/api/preview',{},upload=('Fictional-years.csv',b'Subject,Ref. No.,Hard Copy Routed,Assigned to\nOlder memo,RO1-MEMO-2024-00001,2026-11-27,OPS\nLegacy memo,External-99,2023-09-30,OPS\n'))
         result=self.admin.request('/api/import',{'token':imported['token'],'datasets':[{'index':0,'mappings':imported['datasets'][0]['mappings']}]})
         rows=self.admin.request('/api/records?collection='+result['collections'][0])
-        self.assertEqual([r['year'] for r in rows],['2024','2023'])
+        self.assertEqual([r['year'] for r in rows],['2023','2024'])
         rid=rows[0]['id'];row=self.record(rid)
         self.admin.request('/api/attach',{'record':rid,'version':row['version'],'kind':'MOV'},upload=('Fictional.txt',b'Fictional cached preview'))
         fid=next(f['id'] for f in self.record(rid)['files'] if f['name']=='Fictional.txt')

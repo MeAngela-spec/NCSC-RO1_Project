@@ -17,7 +17,7 @@ def is_number_column(name):
 def number_records(records):
     return [{**record, "_row_number":next((str(record["cells"].get(h)) for h in record["columns"]
              if is_number_column(h) and record["cells"].get(h)), str(index))}
-            for index, record in enumerate(records, 1)]
+            for index, record in enumerate(sorted(records,key=lambda r:r.get("sort_date","9999-12-31")), 1)]
 
 
 def columns_for(records):
