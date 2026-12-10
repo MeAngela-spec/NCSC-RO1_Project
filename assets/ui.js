@@ -295,6 +295,40 @@
     field.style.overflowY=height>240?'auto':'hidden';
     fittedTextareas.set(field,{width,value:field.value});
   }
+  // Justify readable lines, but retain normal spacing when a short line would stretch.
+  const subjects=new Set(), subjectCanvas=document.createElement('canvas');
+  const subjectResize=typeof ResizeObserver==='function'?new ResizeObserver(entries=>entries.forEach(({target})=>fitSubject(target))):null;
+  function fitSubject(node){
+    if(!node.isConnected||node.closest('[hidden]'))return;
+    const css=getComputedStyle(node),width=node.getBoundingClientRect().width-parseFloat(css.paddingLeft||0)-parseFloat(css.paddingRight||0);
+    if(width<40)return;
+    const ctx=subjectCanvas.getContext('2d');if(!ctx)return;
+    ctx.font=css.font||[css.fontWeight,css.fontSize,css.fontFamily].join(' ');
+    const space=ctx.measureText(' ').width,paragraphs=(node.value??node.textContent).split(/\n/);let excessive=false;
+    for(const paragraph of paragraphs){
+      let line='',words=0;
+      for(const word of paragraph.trim().split(/\s+/)){
+        const next=line?line+' '+word:word;
+        if(line&&ctx.measureText(next).width>width){
+          const remaining=width-ctx.measureText(line).width;
+          if(words<2||remaining/Math.max(1,words-1)>space*.85)excessive=true;
+          line=word;words=1;
+        }else{line=next;words++;}
+      }
+    }
+    node.classList.toggle('subject-ragged',excessive);
+  }
+  function refreshSubjects(){
+    for(const node of subjects)if(!node.isConnected){subjectResize?.unobserve(node);subjects.delete(node);}
+    document.querySelectorAll('#content table,#dialog table').forEach(table=>{
+      const headings=[...table.querySelectorAll('thead th')];
+      headings.forEach((heading,index)=>{if(/^(subject|document title)$/i.test(heading.textContent.trim()))table.querySelectorAll('tbody tr').forEach(row=>row.cells[index]?.classList.add('subject-text'));});
+    });
+    document.querySelectorAll('#content .subject-link,#content .subject-text,#dialog .subject-link,#dialog .subject-text,[data-field-kind=subject] textarea').forEach(node=>{
+      if(node.querySelector('textarea'))node=node.querySelector('textarea');
+      node.classList.add('subject-text');if(!subjects.has(node)){subjects.add(node);subjectResize?.observe(node);node.addEventListener('input',()=>fitSubject(node));}fitSubject(node);
+    });
+  }
   function refresh() {
     scheduled=false;
     const workspace=Boolean(document.querySelector('.workspace')||document.body.classList.contains('printing-page'));
@@ -303,8 +337,9 @@
     for(const control of controls){if(!control.field.isConnected){if(active?.control===control)close(false);controls.delete(control);}else sync(control);}
     if(!workspace){close(false);return;}
     if(active&&!active.control.field.isConnected)close(false);
-    document.querySelectorAll('#content .row-actions,#content .account-actions,#content .source-card > .tools,#content .page-heading > .tools,#content .card-head > .tools,#content .print-tray > .tools,#content .filter-actions,#dialog .document-actions').forEach(actionMenu);
-    document.querySelectorAll('dialog textarea').forEach(field=>fitTextarea(field));
+    refreshSubjects();
+    document.querySelectorAll('#content .row-actions,#content .account-actions,#content .source-card > .tools,#content .page-heading > .tools,#content .card-head > .tools,#content .print-tray > .tools,#content .filter-actions,#dialog .document-actions,#content .document-actions,#content .division-actions').forEach(actionMenu);
+    document.querySelectorAll('dialog textarea,#content[data-page=record] textarea').forEach(field=>fitTextarea(field));
     document.querySelectorAll('select,input[type=date],input[type=file]:not([hidden])').forEach(field=>{
       if(enhanced.has(field)||field.closest('.login,.ui-popover'))return;
       if(field.tagName==='SELECT')selectControl(field);else if(field.type==='date')dateControl(field);else fileControl(field);

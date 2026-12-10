@@ -1,3 +1,44 @@
+10 DECEMBER 2026 - 0.6.0 - EXPERIMENT: MODERN REGISTRY AND DIVISION LIFECYCLE
+
+View and Edit are full workspace pages using the approved Modern Registry layout:
+official agency header, reference/subject banner, document information, grouped
+recipients, supporting files and acknowledgement history. Fields follow each
+worksheet's original headings. View actions are above the details at the upper
+right below the blue banner; Edit actions are upper right. Save changes and
+Cancel edit remain visible. No second sidebar is added.
+
+Subjects have wider display columns and justified alignment. A measured spacing
+guard uses normal alignment when justification would excessively stretch a line.
+Source text is never rewritten, shortened, or hyphenated to achieve alignment.
+
+Administrators can archive, restore and permanently delete divisions in Account
+Management. Archiving signs out and archives that division's current accounts;
+affected recipients move to Needs Classification without deleting documents,
+files, source cells or history. Other recipients of a multi-division document
+keep their valid routes. Restoring a division restores only the accounts archived
+with it, to their prior active/disabled state. Permanently deleting a division
+keeps personnel archived. It does not delete documents or their original files.
+
+New/restored divisions automatically match pending routes by unambiguous exact
+normalized code/name. Named assignments retain the same personnel IDs and stay
+pending until those people are active in the matching division. They never become
+shared routes. Ambiguous matches remain pending for administrator review. An
+administrator can explicitly replace pending routes with chosen recipients.
+
+MOV/file hover cards show Preview and click opens View document. PDF/image files
+are served unchanged; Office previews use the bundled LibreOffice PDF renderer
+and retain original page/worksheet formatting rather than rebuilding HTML tables.
+Native downloads preserve original file bytes. Office rendering depends on source
+print settings and available fonts. Protected/external links show a source preview
+card and open at their original service; internet and source permissions apply.
+No remote URL is fetched by the host. A bounded session cache reuses previews.
+
+The official seal, login presentation and routing-slip template are unchanged.
+No office records, accounts, uploads or test data are bundled. Experiment only.
+Installer version: 0.6.0.
+
+--- PREVIOUS UPDATES ---
+
 9 DECEMBER 2026 - 0.5.2 - EXPERIMENT: DIVISION SUBREGISTERS AND VISIBLE CONTROLS
 
 Each Division has Internal > Incoming / Outgoing / Travel Orders and External >

@@ -5,9 +5,30 @@ Python document routing and tracking for NCSC Regional Office I. The starting
 source is the `NCSC_RO1.zip` supplied on 24 November 2026. Existing document
 flows, NCSC assets, routing-slip template and sample files are retained.
 
-## Experiment — Dual Register Desk (0.5.2)
+## Experiment — Modern Registry (0.6.0)
 
 This version is published only on `Experiment`. The `main` branch is unchanged.
+View/Edit now use the approved Modern Registry page layout inside the existing
+workspace: official agency header, compact adaptive fields, grouped recipients,
+files/MOVs and acknowledgement history. View actions sit at the upper right below
+the banner; Edit actions sit at the upper right. Save/Cancel remain visible.
+Subject columns are wider, with justification and a guard against stretched gaps.
+
+Account Management includes Active/Archived divisions, restore and permanent
+delete. Affected routes move to **Needs Classification**, retaining documents,
+files and source values. Adding/restoring an unambiguous matching division
+reclassifies eligible routes automatically. Named routes keep the same personnel
+IDs and never become shared; ambiguous/inactive matches stay pending. Archiving
+also archives and signs out the division's accounts. Restore returns only accounts
+archived with that division to their previous access setting; permanent division
+deletion leaves personnel archived.
+
+MOV/file hover cards show Preview; click opens View document. Original PDF/images
+are served directly. Office previews use the bundled converter instead of HTML
+reconstruction; source page settings and installed fonts determine rendering.
+Download always retains original bytes. External/protected links show source
+information and open at their service with its internet/sign-in requirements.
+
 It retains the current Internal/External navigation in the original navy Floating
 Sections sidebar, with curved outer corners, the supplied centered seal and agency
 identity, translucent menu groups and the lower profile card. The top header uses

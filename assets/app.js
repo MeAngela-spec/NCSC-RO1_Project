@@ -65,7 +65,7 @@ const canonicalStatus = value => Object.hasOwn(statusNames,normalize(value)) ? s
 const statusOf = r => r.preserve_source&&!mapped(r,'status')?'':canonicalStatus(mapped(r, 'status'));
 const departmentName = code => code==='__unassigned__' ? 'Documents awaiting division assignment' : state.departments.find(d=>d.code===code)?.name || departments[code] || code;
 const inDepartment = (record,code) => !code || (code==='__unassigned__' ? !record.departments?.length : record.departments?.includes(code));
-const inInbox = (record,scope=state.inboxScope) => scope==='interdivision' ? Boolean(record.is_inter_division ?? record.departments?.length>1) : scope==='personal' ? (record.assigned_user_ids||[record.assigned_user_id]).includes(state.user.id) : scope==='department' ? (record.shared_divisions||(!record.assigned_user_id?record.departments:[])).includes(state.user.department) : true;
+const inInbox = (record,scope=state.inboxScope) => scope==='classification' ? Boolean(record.needs_classification || (record.register_key==='internal-1'&&!record.internal_direction)) : scope==='interdivision' ? Boolean(record.is_inter_division ?? record.departments?.length>1) : scope==='personal' ? (record.assigned_user_ids||[record.assigned_user_id]).includes(state.user.id) : scope==='department' ? (record.shared_divisions||(!record.assigned_user_id?record.departments:[])).includes(state.user.department) : true;
 const newBadge = record => record.is_new ? '<span class="new-badge">New</span>' : '';
 const inPeriod = record => (!state.year || String(record.year||String(record.created||'').slice(0,4))===state.year) && (!state.date || record.routed_date===state.date);
 function yearFilter() {
@@ -157,12 +157,14 @@ function modal(title, subtitle, content, footer = '', size = 'medium') {
 }
 function showError(error) {
   const el = $('modalError');
+  if(!$('dialog').open&&$('recordError')){$('recordError').hidden=false;$('recordError').textContent=error.message;return;}
   if (el && $('dialog').open) {
     el.hidden = false;
     el.textContent = error.message;
   } else toast(error.message);
 }
 async function loadData() {
+  clearEvidenceCache();
   const [collections,rows,departmentList,directory,deleted,catalog] = await Promise.all([
     api('/api/collections'), api('/api/register'), api('/api/departments'), api('/api/directory'),
     editor() ? api('/api/register?deleted=1') : Promise.resolve([]), api('/api/register-catalog')]);
@@ -277,6 +279,7 @@ function workspaceRoute() {
   return Object.fromEntries(workspaceRouteKeys.map(key=>[key,state[key]]));
 }
 function navigateWorkspace(changes) {
+  if(state.page==='record'){if(state.dirty&&!window.confirm('Discard unsaved changes to this document?'))return;state.dirty=false;Object.assign(state,state.recordReturn||{page:'documents'});}
   const current=workspaceRoute(), next={...current,...changes};
   if (['page','department','inboxScope','collection','registerKind','registerKey','internalDirection'].some(key=>current[key]!==next[key])) {
     state.navigation.push(current);
@@ -285,6 +288,7 @@ function navigateWorkspace(changes) {
   Object.assign(state,next);render();
 }
 function backWorkspace() {
+  if(state.page==='record')return closeRecord();
   Object.assign(state,state.navigation.pop()||{page:'dashboard',department:'',inboxScope:'all',collection:'',query:'',status:''});
   render();
 }
@@ -316,9 +320,14 @@ function render() {
   $('app').innerHTML='<header class="app-header"><div class="header-right"><div class="header-profile">'+icon('user')+'<span>'+esc(u.name)+' · '+esc(u.department)+'</span></div></div></header><div class="workspace">'+
     '<aside class="sidebar"><div class="sidebar-navigation"><div class="sidebar-identity"><img src="/assets/ncsc-official-logo.webp" alt="Official NCSC seal"><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong><span>Regional Office I</span></div><p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation"><div class="nav-section nav-section-primary">'+navItem('dashboard','Dashboard','grid')+navItem('documents',editor()?'Document Register':'Assigned documents','file',state.rows.filter(inPeriod).length)+'</div>'+
     '<div class="nav-section nav-section-registers">'+['internal','external'].map(kind=>'<div class="register-nav"><button type="button" class="nav-item register-toggle" data-toggle-register="'+kind+'" aria-expanded="'+state[kind+'Open']+'" aria-controls="'+kind+'Worksheets">'+icon('folder')+'<strong>'+ (kind==='internal'?'Internal':'External')+'</strong><span class="nav-chevron">'+icon('chevron')+'</span></button><div id="'+kind+'Worksheets" class="worksheet-links" '+(!state[kind+'Open']?'hidden':'')+'>'+registerLinks(kind)+'</div></div>').join('')+'</div>'+
-    (u.role==='staff'?'<div class="nav-section">'+['personal','department','interdivision'].map((scope,i)=>'<button class="nav-item" data-inbox-scope="'+scope+'">'+icon(i===0?'user':'folder')+['My Assignments','Division Inbox','Inter-Division Routing'][i]+'</button>').join('')+'</div>':'<div class="nav-section nav-section-records"><button class="nav-item register-toggle" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(divisionNavigation).join('')+'</div>'+ (editor()?navItem('imports','Imported Files','upload'):'')+'</div>')+
+    (u.role==='staff'?'<div class="nav-section">'+['personal','department','interdivision'].map((scope,i)=>'<button class="nav-item" data-inbox-scope="'+scope+'">'+icon(i===0?'user':'folder')+['My Assignments','Division Inbox','Inter-Division Routing'][i]+'</button>').join('')+'</div>':'<div class="nav-section nav-section-records"><button class="nav-item register-toggle" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(divisionNavigation).join('')+'</div>'+ (editor()?navItem('imports','Imported Files','upload')+'<button class="nav-item" data-inbox-scope="classification">'+icon('folder')+'Needs Classification<span class="count">'+state.rows.filter(r=>inInbox(r,'classification')).length+'</span></button>':'')+'</div>')+
     '<div class="nav-settings"><button class="nav-item register-toggle" data-action="settings" aria-expanded="'+state.settingsOpen+'" aria-controls="settingsMenu">'+icon('settings')+'Settings<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="settingsMenu" class="settings-items" '+(!state.settingsOpen?'hidden':'')+'>'+(u.role==='admin'?navItem('accounts','Account Management','users'):'')+'<button class="nav-item" data-action="password">'+icon('lock')+'Change password</button><button class="nav-item" data-action="guide">'+icon('help')+'User Guide</button>'+(editor()?navItem('deleted','Deleted Documents','trash'):'')+'</div></div></nav></div><div class="sidebar-bottom"><div class="profile"><span class="avatar">'+esc(u.department)+'</span><div><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.department)+'</small></div></div><button class="nav-item logout-item" data-action="logout">'+icon('logout')+'Log out</button></div></aside><main class="content" id="content" data-page="'+esc(state.page)+'"></main></div>';
-  if(state.page==='dashboard')renderDashboard();else if(state.page==='imports')renderImports();else if(state.page==='accounts')renderAccounts();else renderDocuments();
+  if(state.page==='record'){
+    document.querySelector('.app-header').classList.add('registry-header');
+    document.querySelector('.app-header').insertAdjacentHTML('afterbegin','<div class="registry-agency"><img src="/assets/ncsc-official-logo.webp" alt="Official NCSC seal"><div><strong>National Commission of Senior Citizens</strong><span>Regional Office I</span></div></div><div class="registry-system">NCSC Regional Office I<strong>Document Routing &amp; Tracking System</strong></div>');
+  }
+  document.body.toggleAttribute('data-record-page',state.page==='record');
+  if(state.page==='record')renderRecord(state.recordTab||'details');else if(state.page==='dashboard')renderDashboard();else if(state.page==='imports')renderImports();else if(state.page==='accounts')renderAccounts();else renderDocuments();
   document.querySelector('.sidebar-navigation').scrollTop=sidebarScroll;
 }
 function pageHeading(title, subtitle, actionsMarkup = '') {
@@ -417,7 +426,7 @@ function renderDocuments() {
   const relevantIds=new Set((deleted?state.deleted:state.rows).filter(r=>inPeriod(r)&&inDepartment(r,state.department)&&inInbox(r)&&inRegister(r)).map(r=>r.collection_id));
   const worksheets=state.collections.filter(c=>relevantIds.has(c.id));
   const template=state.catalog.find(t=>t.key===state.registerKey);
-  const title = template ? (template.travel?'Travel Orders':template.name==='INCOMING_OUTGOING'?'Internal — '+(state.internalDirection==='unclassified'?'Needs classification':state.internalDirection==='outgoing'?'Outgoing':state.internalDirection==='incoming'?'Incoming':'All correspondence'):template.name) : state.registerKind ? (state.registerKind==='internal'?'Internal Documents':'External Documents') : deleted ? 'Deleted Documents' : state.inboxScope==='personal' ? 'My Assignments' : state.inboxScope==='department' ? 'Division Inbox' : state.inboxScope==='interdivision' ? 'Inter-Division Routing' : state.department==='__unassigned__' ? 'Unassigned documents' : state.department ? state.department+' documents' : editor() ? 'Document Register' : 'Assigned documents';
+  const title = state.inboxScope==='classification' ? 'Needs Classification' : template ? (template.travel?'Travel Orders':template.name==='INCOMING_OUTGOING'?'Internal — '+(state.internalDirection==='unclassified'?'Needs classification':state.internalDirection==='outgoing'?'Outgoing':state.internalDirection==='incoming'?'Incoming':'All correspondence'):template.name) : state.registerKind ? (state.registerKind==='internal'?'Internal Documents':'External Documents') : deleted ? 'Deleted Documents' : state.inboxScope==='personal' ? 'My Assignments' : state.inboxScope==='department' ? 'Division Inbox' : state.inboxScope==='interdivision' ? 'Inter-Division Routing' : state.department==='__unassigned__' ? 'Unassigned documents' : state.department ? state.department+' documents' : editor() ? 'Document Register' : 'Assigned documents';
   const actionsMarkup = yearFilter()+dateFilter()+(deleted ? '' : editor() ?
     button('New document', 'new', '', 'plus') + button('Import file', 'import', 'primary', 'upload') :
     button('Refresh', 'refresh', '', 'refresh'));
@@ -696,29 +705,30 @@ function attachmentSummary(record) {
 let evidenceReturn = false;
 let evidenceUrl = null;
 async function viewEvidence(entry) {
-  evidenceReturn = Boolean($('dialog').open && ['View document','Edit document'].includes($('modalTitle')?.textContent));
+  evidenceReturn = state.page==='record';
   if ($('recordForm')) captureDraft();
   if (evidenceUrl) { URL.revokeObjectURL(evidenceUrl); evidenceUrl = null; }
   const back = button(evidenceReturn ? 'Back to document' : 'Close',evidenceReturn ? 'backrecord' : 'close');
   if (entry.type === 'link') {
-    modal('View supporting link',entry.name,
-      '<div class="evidence-link">'+icon('file')+'<h3>Supporting document at its source</h3><p>Open this link to view the document or use the source service’s download option.</p><p class="source-url">'+esc(entry.url)+'</p><p class="muted">External links need internet and permission from the source service.</p></div>',
+    const pathname=new URL(entry.url).pathname.toLowerCase();
+    const embedded=/\.(pdf|png|jpe?g|gif|webp)$/.test(pathname)?'<div class="evidence-preview">'+(/\.pdf$/.test(pathname)?'<iframe title="Original supporting document" referrerpolicy="no-referrer" src="'+esc(entry.url)+'"></iframe>':'<img alt="Original supporting image" referrerpolicy="no-referrer" src="'+esc(entry.url)+'">')+'</div>':'';
+    modal('View document',entry.name,
+      embedded+'<div class="evidence-link">'+icon('file')+'<h3>Supporting document at its source</h3><p>Open this link to view the document or use the source service’s download option.</p><p class="source-url">'+esc(entry.url)+'</p><p class="muted">External links need internet and permission from the source service.</p></div>',
       back+'<a class="btn primary" href="'+esc(entry.url)+'" target="_blank" rel="noopener">Open link to view or download</a>');
     return;
   }
   const id = entry.url.split('/').pop();
   const footer = back+'<a class="btn primary" href="/api/file/'+id+'">'+icon('download')+'Download original file</a>';
-  modal('View supporting file',entry.name,'<div id="evidencePreview" class="evidence-loading">Preparing file preview…</div>',footer,'wide');
+  modal('View document',entry.name,'<div id="evidencePreview" class="evidence-loading">Preparing file preview…</div>',footer,'wide');
   const preview = $('evidencePreview');
   try {
-    const response = await fetch('/api/file-preview/'+id);
-    if (!response.ok) throw Error((await response.json()).error || 'Preview is unavailable for this file.');
-    if (!preview.isConnected) return;
-    const type = response.headers.get('Content-Type') || '';
-    evidenceUrl = URL.createObjectURL(await response.blob());
+    const item=await cachedEvidence(id);
+    if(!preview.isConnected)return;
+    const type=item.type;
+    evidenceUrl=null;const previewUrl=item.url;
     preview.className = 'evidence-preview';
-    preview.innerHTML = type.startsWith('image/') ? '<img src="'+evidenceUrl+'" alt="Supporting image preview">' :
-      '<iframe title="Supporting file preview" src="'+evidenceUrl+'" '+(type.includes('text/html')?'sandbox=""':'')+'></iframe>';
+    preview.innerHTML = type.startsWith('image/') ? '<img src="'+previewUrl+'" alt="Supporting image preview">' :
+      '<iframe title="Supporting file preview" src="'+previewUrl+'" '+(type.includes('text/html')?'sandbox=""':'')+'></iframe>';
   } catch(error) {
     if (preview.isConnected) { preview.className='notice'; preview.textContent=error.message+' You can download the original file below.'; }
   }
@@ -777,10 +787,11 @@ function changeRecipients(removeIndex=null) {
 function fieldControl(column, value, index, record, writable) {
   const key = Object.keys(record.mappings).find(k => record.mappings[k] === column);
   const name = 'cell' + index;
-  if (!writable) return '<textarea name="' + name + '" readonly>' + esc(value) + '</textarea>';
+  const subjectClass=key==='subject'?' class="subject-text"':'';
+  if (!writable) return '<textarea'+subjectClass+' name="' + name + '" readonly>' + esc(value) + '</textarea>';
   if(record.preserve_source) {
     if(/date received|date released|hard copy routed|deadline|date submitted/i.test(column)&&(!value||/^\d{4}-\d{2}-\d{2}$/.test(value)))return '<input type="date" name="'+name+'" value="'+esc(value)+'">';
-    return '<textarea name="'+name+'" rows="1">'+esc(value)+'</textarea>';
+    return '<textarea'+subjectClass+' name="'+name+'" rows="1">'+esc(value)+'</textarea>';
   }
   if (key === 'assigned') return recipientEditor(name,value,record);
   if (column === 'Action Taken') {
@@ -805,7 +816,7 @@ function fieldControl(column, value, index, record, writable) {
   if ((key === 'hard' || /date|deadline/i.test(column)) && (!value || /^\d{4}-\d{2}-\d{2}$/.test(value))) {
     return '<input type="date" name="' + name + '" value="' + esc(value) + '">';
   }
-  return '<textarea name="' + name + '">' + esc(value) + '</textarea>';
+  return '<textarea'+subjectClass+' name="' + name + '">' + esc(value) + '</textarea>';
 }
 function formCell(form, index) {
   const name = 'cell'+index;
@@ -841,13 +852,20 @@ document.addEventListener('change', e => {
 });
 
 async function openRecord(id, tab = 'details', editing = false) {
-  state.editing = editing;
-  state.record = await api('/api/record/' + id);
+  const record=await api('/api/record/' + id);
+  if(state.page!=='record')state.recordReturn=workspaceRoute();
+  if($('dialog').open)$('dialog').close();
+  state.page='record';state.recordTab=tab;state.editing=editing;
+  state.record=record;
   state.draft = {...state.record.cells};
   state.draftComment=state.record.comment_text||'';
   state.draftAssignments = recordAssignments(state.record);
   state.dirty = false;
-  renderRecord(tab);
+  render();
+}
+function closeRecord(force=false){
+  if(!force&&state.dirty&&!window.confirm('Discard unsaved changes to this document?'))return;
+  state.dirty=false;state.editing=false;Object.assign(state,state.recordReturn||{page:'documents'});render();
 }
 function fieldKind(column, mappings) {
   if (isRowNumber(column)) return 'number';
@@ -865,57 +883,56 @@ function renderRecord(tab = 'details') {
   const deleted = Boolean(r.deleted_at);
   const writable = new Set(deleted || !state.editing ? [] : r.editable_columns.filter(c=>!isRowNumber(c)));
   const tabs = [['details','Details & routing'], ['files','Files & MOVs'], ['history','Activity history']];
-  const banner = '<div class="doc-banner"><span class="doc-symbol">' + icon('file') + '</span><div><strong>' +
-    esc(subjectOf(r)) + '</strong><p>' + esc(refOf(r)) + ' · ' + esc(r.collection_name) + '</p></div><div class="document-flags">'+newBadge(r)+pill(statusOf(r))+'</div></div>';
-  const referenceNote = '<div class="reference-band"><span>Reference no.</span><strong>' + esc(refOf(r)) +
-    '</strong><small>Automatically generated for new records. Existing imported references are retained.</small></div>';
-  const fields = '<form id="recordForm" class="grid document-fields">' + (r.preserve_source?'':referenceNote) + [...r.columns.filter(isRowNumber),...r.columns.filter(c=>!isRowNumber(c))].map(column => {
-    const index=r.columns.indexOf(column);
-    if (column === r.mappings.reference && !r.preserve_source) return '';
-    const value = isRowNumber(column) ? rowNumber(r) : column===r.mappings.status&&!r.preserve_source ? canonicalStatus(state.draft?.[column]) : state.draft?.[column] || '';
-    const evidence = isMovColumn(column);
-    if (!state.editing || !writable.has(column)) {
-      return '<div class="display-field" data-field-kind="'+fieldKind(column,r.mappings)+'"><span class="field-label">' + esc(isRowNumber(column)?'No.':column) + '</span><div class="display-value">' +
-        (evidence ? movMarkup(r,column) : esc(value || '—')) + '</div></div>';
-    }
-    const tag=column===r.mappings.assigned?'div':'label';
-    return '<'+tag+' class="'+(tag==='div'?'recipient-field full':'')+'" data-field-kind="'+fieldKind(column,r.mappings)+'"><span class="field-label">' + esc(column) + '</span>'+
-      fieldControl(column,value,index,{...r,assignments:state.draftAssignments},true) +
-      (evidence ? '<small>Enter a link or note here. Use Files & MOVs to upload supporting files.</small>' + movMarkup(r,column,true) : '') +
-      '</'+tag+'>';
-  }).join('') + (!state.editing || !writable.has(r.mappings.assigned) ? '<div class="display-field"><span class="field-label">Assigned staff</span><div class="display-value">'+esc((r.assigned_personnel||[r.assigned_staff].filter(Boolean)).map(p=>p.name+' · '+p.department+(p.archived_at||p.active===0?' (inactive account)':'')).join('\n')||'Division assignment only')+'</div></div>' : '') + commentField(state.draftComment,state.editing&&!deleted&&r.editable_columns.length,canonicalStatus(state.draft?.[r.mappings.status])) + (r.acknowledged_at?'<p class="acknowledgement-note full">Acknowledged by '+esc(r.acknowledged_by)+' · '+esc(formatDate(r.acknowledged_at))+'</p>':'')+'</form>';
-  const files = '<section><div class="files">' +
-    (r.files.length ? r.files.map(f => '<div class="file-row">' + icon('file') + fileLink(f) + '<small>' + esc(f.kind === 'MOV' ? 'MOV ' + f.slot : f.kind) + '</small></div>').join('') : '<p class="muted">No attachments yet.</p>') + '</div></section>' +
-    (!deleted && r.editable_columns.length ? '<section class="section"><h3>Add a document or MOV</h3><form id="attachForm" class="grid">' +
-      '<label class="file-drop attachment-drop full"><strong>Drop supporting files here or choose files</strong><small>PDF, images, documents and other supporting files · Up to 25 MB each</small><input name="file" type="file" required multiple><span class="drop-selection" aria-live="polite"></span></label><label>Attachment type<select name="kind"><option>MOV</option><option>Document</option></select></label><label>MOV column<select name="slot"><option value="1">MOV 1</option><option value="2">MOV 2</option></select></label>' +
-      '<div class="full"><button class="btn primary">Upload attachments</button></div></form></section>' : '');
-  const history = '<ol class="timeline">' + r.events.slice().reverse().map(e =>
-    '<li><strong>' + esc(e.message) + '</strong><small>' + esc(e.actor) + ' · ' + esc(formatDate(e.at)) + '</small></li>').join('') + '</ol>';
-  const documentActions = '<div class="document-actions" data-menu-label="Document actions" data-menu-style="lines">'+
-    (editor() && !deleted && state.editing ? button('Delete', 'delete', 'danger', 'trash') : '') +
-    (!deleted && (r.can_acknowledge ?? (state.user.role==='staff' && r.is_new)) ?
-      button('Acknowledge document', 'acknowledge', 'primary', 'check') : '') +
-    button('Print slip', 'printslip', '', 'print') +
-    '<a class="btn" href="/api/docx/' + r.id + '">' + icon('download') + 'Download</a>' +
-    (!state.editing && !deleted && r.editable_columns.length ?
-      button('Edit document', 'editrecord', 'primary', 'edit') : '') + '</div>';
-  modal(state.editing ? 'Edit document' : 'View document', refOf(r),
-    banner + (deleted ? '<p class="notice">This document is in Deleted Documents. Restore it to make changes.</p>' : '') +
-    '<div class="doc-tabs" role="tablist">' + tabs.map(([key, label]) =>
-      '<button type="button" role="tab" aria-selected="' + (tab === key) + '" class="doc-tab ' + (tab === key ? 'active' : '') +
-      '" data-tab="' + key + '">' + label + (key === 'files' ? ' (' + r.files.length + ')' : '') + '</button>').join('') + '</div>' +
-    (tab === 'details' ? fields + routingReceiptMarkup(r) + sourceRecordInfo(r) + attachmentSummary(r) : tab === 'files' ? files : history),
-    (state.editing?'':documentActions)+
-    (writable.size && tab === 'details' ? button('Cancel edit', 'canceledit') + '<button class="btn primary" form="recordForm">Save changes</button>' : ''),'document');
-  $('dialog').dataset.size=state.editing?'document-edit':'document-view';
-  if(state.editing){const holder=document.createElement('div');holder.className='dialog-header-actions';holder.innerHTML=documentActions;$('dialog').querySelector('header > button').before(holder);}
+  state.recordTab=tab;
+  const subject=subjectOf(r), reference=refOf(r);
+  const actionsMenu='<div class="document-actions" data-menu-label="Document actions" data-menu-style="lines">'+
+    (editor()&&!deleted&&state.editing?button('Delete','delete','danger','trash'):'')+
+    (!deleted&&r.can_acknowledge?button('Acknowledge document','acknowledge','primary','check'):'')+
+    button('Print slip','printslip','','print')+'<a class="btn" href="/api/docx/'+r.id+'">'+icon('download')+'Download</a>'+
+    (!state.editing&&!deleted&&r.editable_columns.length?button('Edit document','editrecord','primary','edit'):'')+'</div>';
+  const evidenceColumns=r.columns.filter(isMovColumn);
+  const assignmentColumn=r.mappings.assigned;
+  const detailFields=r.columns.filter(c=>c!==assignmentColumn&&!isMovColumn(c));
+  const fieldMarkup=column=>{
+    const index=r.columns.indexOf(column),subjectField=column===r.mappings.subject;
+    const value=isRowNumber(column)?rowNumber(r):state.draft?.[column]||'';
+    const editable=writable.has(column)&&!(column===r.mappings.reference&&!r.preserve_source);
+    return '<div class="registry-field '+(subjectField?'registry-subject':'')+'" data-field-kind="'+fieldKind(column,r.mappings)+'"><'+(editable?'label for="registryCell'+index+'"':'span')+' class="field-label">'+esc(isRowNumber(column)?'No.':column)+'</'+(editable?'label':'span')+'><div class="registry-control '+(subjectField?'subject-text':'')+'">'+(editable?fieldControl(column,value,index,{...r,assignments:state.draftAssignments},true)+(isMovColumn(column)?movMarkup(r,column):''):'<div class="registry-value '+(subjectField?'subject-text':'')+'">'+(subjectField?esc(value||'—'):supportingText(value||'—'))+'</div>')+'</div></div>';
+  };
+  const recipients=r.assignments.flatMap(g=>g.user_ids.length?g.user_ids.map(id=>({division:g.division,name:r.assigned_personnel.find(p=>p.id===id)?.name||'Former personnel'})):[{division:g.division,name:'Division inbox'}]);
+  const recipientTable='<section class="registry-section"><h2>'+icon('users')+'Recipients (for action)</h2>'+(recipients.length?'<div class="receipt-table-wrap"><table class="registry-recipients"><thead><tr><th>Division</th><th>Recipient</th></tr></thead><tbody>'+recipients.map(g=>'<tr><td><strong>'+esc(g.division)+'</strong></td><td>'+esc(g.name)+'</td></tr>').join('')+'</tbody></table></div>':'<p class="muted">Awaiting division assignment.</p>')+(assignmentColumn?'<p class="registry-source-assigned"><small>Source: '+esc(r.cells[assignmentColumn]||'—')+'</small></p>':'')+'</section>';
+  const pending=r.pending_assignments?.length?'<div class="notice classification-note"><strong>Needs Classification</strong><p>'+r.pending_assignments.map(g=>esc(g.division+' — '+g.name)).join('<br>')+'</p>'+ (state.editing&&writable.has(assignmentColumn)?'<label class="check"><input type="checkbox" name="resolvePending">Replace pending routes with the selected recipients on save</label>':'')+'<small>Exact division matching preserves named recipients. Private assignments remain pending until their original personnel are active in the matching division.</small></div>':'';
+  const evidenceRows=evidenceColumns.map(column=>'<div class="registry-evidence-row"><strong>'+esc(column)+'</strong>'+movMarkup(r,column)+'</div>').join('');
+  const represented=new Set(evidenceColumns.flatMap(c=>(r.movs[c]||[]).filter(e=>e.type==='file').map(e=>e.url.split('/').pop())));
+  const fileRows=r.files.filter(f=>!represented.has(f.id)).map(f=>'<div class="registry-evidence-row">'+icon('file')+fileLink(f)+'<small>'+esc(f.kind==='MOV'?'MOV '+f.slot:f.kind)+'</small></div>').join('');
+  const evidence='<section class="registry-section"><h2>'+icon('file')+'Supporting files &amp; MOVs</h2>'+evidenceRows+fileRows+(!fileRows&&!evidenceRows?'<p class="muted">No supporting files.</p>':'')+
+    (!deleted&&r.editable_columns.length?'<button type="button" class="btn link" data-tab="files">'+icon('plus')+'Add files</button>':'')+'</section>';
+  let assignedEditor=recipientTable;
+  if(state.editing&&assignmentColumn&&writable.has(assignmentColumn)){
+    const index=r.columns.indexOf(assignmentColumn);
+    assignedEditor='<section class="registry-section registry-assignment"><h2>Assigned recipients</h2>'+recipientEditor('cell'+index,state.draft[assignmentColumn],{...r,assignments:state.draftAssignments})+
+      '<label class="registry-source-field">Original '+esc(assignmentColumn)+'<textarea name="sourceAssigned" rows="1">'+esc(state.draft[assignmentColumn]||'')+'</textarea></label><small class="muted">Source wording is retained unless you change the recipients or this field.</small></section>';
+  }
+  const fields='<form id="recordForm"><div class="registry-grid"><div class="registry-information"><section class="registry-section"><h2>Document information</h2>'+detailFields.map(fieldMarkup).join('')+'</section>'+commentField(state.draftComment,state.editing&&!deleted&&r.editable_columns.length,canonicalStatus(state.draft?.[r.mappings.status]))+
+    (state.editing?'<section class="registry-section"><h2>Links &amp; evidence</h2>'+evidenceColumns.map(fieldMarkup).join('')+fileRows+'<button type="button" class="btn link" data-tab="files">'+icon('plus')+'Add files</button></section>':'')+'</div><div class="registry-routing">'+assignedEditor+pending+(!state.editing?evidence:'')+routingReceiptMarkup(r)+'</div></div></form>';
+  const files='<div class="registry-files">'+evidence+(!deleted&&r.editable_columns.length?'<section class="registry-section"><h2>Add supporting files</h2><form id="attachForm" class="grid"><label class="file-drop attachment-drop full"><strong>Drop files here or choose files</strong><small>Up to 25 MB per file</small><input name="file" type="file" required multiple><span class="drop-selection" aria-live="polite"></span></label><label>Attachment type<select name="kind"><option>MOV</option><option>Document</option></select></label><label>MOV column<select name="slot"><option value="1">MOV 1</option><option value="2">MOV 2</option></select></label><div class="full"><button class="btn primary">Upload attachments</button></div></form></section>':'')+'</div>';
+  const history='<ol class="timeline">'+r.events.slice().reverse().map(e=>'<li><strong>'+esc(e.message)+'</strong><small>'+esc(e.actor)+' · '+esc(formatDate(e.at))+'</small></li>').join('')+'</ol>';
+  $('content').innerHTML='<div class="registry-breadcrumb"><button class="page-back" data-action="closerecord" aria-label="Back to register">'+icon('back')+'</button><span>Registry</span><span>›</span><span>'+esc(r.preserve_source?r.worksheet_name:'Document Register')+'</span><span>›</span><strong>'+(state.editing?'Edit':'View')+' Document</strong></div>'+
+    (state.editing?'<div class="registry-title"><h1>Edit Document</h1>'+actionsMenu+'</div>':'<div class="registry-banner"><div class="registry-reference"><span>'+(r.mappings.reference?'Reference no.':'Source worksheet')+'</span><strong>'+esc(r.mappings.reference?reference:r.worksheet_name||r.collection_name)+'</strong></div><div class="registry-banner-subject"><span>Subject</span><strong class="subject-text">'+esc(subject)+'</strong></div><div class="document-flags">'+newBadge(r)+(mapped(r,'status')?pill(statusOf(r)):'')+'</div></div><div class="registry-view-actions">'+actionsMenu+'</div>')+
+    '<div class="registry-tabs doc-tabs" role="tablist">'+tabs.map(([key,label])=>'<button type="button" role="tab" aria-selected="'+(tab===key)+'" class="doc-tab '+(tab===key?'active':'')+'" data-tab="'+key+'">'+label+(key==='files'?' ('+r.files.length+')':'')+'</button>').join('')+'</div>'+
+    '<div class="registry-body">'+(deleted?'<p class="notice">This document is in Deleted Documents. Restore it to make changes.</p>':'')+(tab==='details'?fields:tab==='files'?files:history+sourceRecordInfo(r))+'</div><div id="recordError" class="error" role="alert" hidden></div>'+
+    (state.editing?'<div class="registry-footer">'+button('Cancel edit','canceledit')+'<button class="btn primary" form="recordForm" '+(tab!=='details'?'disabled':'')+'>Save changes</button></div>':'');
+  $('content').dataset.editing=String(state.editing);
+  $('recordForm')?.querySelectorAll('[name^="cell"]').forEach(field=>{if(/^cell\d+$/.test(field.name))field.id='registryCell'+field.name.slice(4);});
   if ($('recordForm')) $('recordForm').onsubmit = async e => {
     e.preventDefault();
     if (!state.editing || !e.submitter) return;
     e.submitter.disabled = true;
     try {
-      const cells = {...r.cells, ...Object.fromEntries(r.columns.filter(column => column !== r.mappings.reference && writable.has(column)).map(column => [column, formCell(e.target,r.columns.indexOf(column))]))};
-      await api('/api/save', {id:r.id, version:r.version, cells, comment_text:e.target.elements.commentText?.value??state.draftComment, ...(e.target.querySelector('[data-assignment-editor]')?{assignments:readRecipients(e.target)}:{})});
+      const cells = {...r.cells, ...Object.fromEntries(r.columns.filter(column => (r.preserve_source || column !== r.mappings.reference) && writable.has(column)).map(column => [column, formCell(e.target,r.columns.indexOf(column))]))};
+      const groups=readRecipients(e.target), changed=e.target.querySelector('[data-assignment-editor]')&&JSON.stringify(groups)!==JSON.stringify(recordAssignments(r));
+      if(assignmentColumn&&e.target.elements.sourceAssigned&&!changed)cells[assignmentColumn]=e.target.elements.sourceAssigned.value;
+      await api('/api/save', {id:r.id, version:r.version, cells, comment_text:e.target.elements.commentText?.value??state.draftComment,...((changed||e.target.elements.resolvePending?.checked)?{assignments:groups,resolve_pending:Boolean(e.target.elements.resolvePending?.checked)}:{})});
       await loadData(); render(); await openRecord(r.id);
       toast('Document updated.');
     } catch (err) { showError(err); e.submitter.disabled = false; }
@@ -1085,6 +1102,7 @@ function captureDraft() {
     if (form.elements['cell'+index]) state.draft[state.record.columns[index]] = formCell(form,index);
   }
   if(form.querySelector('[data-assignment-editor]'))state.draftAssignments=readRecipients(form,true);
+  if(form.elements.sourceAssigned)state.draft[state.record.mappings.assigned]=form.elements.sourceAssigned.value;
   if (form.elements.commentText) state.draftComment=form.elements.commentText.value;
   state.dirty = state.draftComment!==(state.record.comment_text||'') || state.record.columns.some(column => state.draft[column] !== (state.record.cells[column] || '')) || JSON.stringify(state.draftAssignments.filter(g=>g.division))!==JSON.stringify(recordAssignments(state.record));
 }
@@ -1169,7 +1187,7 @@ let accountScope = 'current';
 let accountDepartment = '', accountQuery = '';
 const expandedAccountDepartments = new Set();
 async function renderAccounts() {
-  accounts = await api('/api/users');
+  [accounts,state.divisions]=await Promise.all([api('/api/users'),api('/api/divisions')]);
   if (state.page!=='accounts') return;
   if (!expandedAccountDepartments.size) expandedAccountDepartments.add(state.user.department);
   const archived = accountScope === 'archived';
@@ -1201,10 +1219,10 @@ function drawAccountGroups() {
   const visible=accounts.filter(u=>Boolean(u.archived_at)===archived);
   const codes=[...new Set([...state.departments.map(d=>d.code),...accounts.map(u=>u.department)])].filter(code=>!accountDepartment||code===accountDepartment);
   const groups=codes.map(code=>({code,rows:visible.filter(u=>u.department===code&&(!query||[u.name,u.username,u.department].some(v=>String(v).toLowerCase().includes(query))))})).filter(g=>!query||g.rows.length);
-  $('accountGroups').innerHTML=groups.map(({code,rows})=>'<details class="account-department" data-account-group="'+esc(code)+'" '+(query||accountDepartment||expandedAccountDepartments.has(code)?'open':'')+'><summary>'+icon('users')+
+  $('accountGroups').innerHTML=divisionDirectory()+groups.map(({code,rows})=>'<details class="account-department" data-account-group="'+esc(code)+'" '+(query||accountDepartment||expandedAccountDepartments.has(code)?'open':'')+'><summary>'+icon('users')+
     '<span class="account-department-title"><strong>'+esc(code)+' accounts</strong><small>'+esc(departmentName(code))+'</small></span><span class="account-group-count">'+rows.length+' '+(rows.length===1?'account':'accounts')+'</span><span class="nav-chevron">'+icon('chevron')+'</span></summary>'+
     (rows.length?'<div class="table-wrap"><table class="accounts-table"><caption class="visually-hidden">'+esc(code)+' '+(archived?'archived':'current')+' accounts</caption><thead><tr><th>Username</th><th>Name / division</th><th>Access / status</th><th>Actions</th></tr></thead><tbody>'+accountRows(rows,archived)+'</tbody></table></div>':'<div class="account-group-empty">No '+(archived?'archived':'current')+' accounts in this division.</div>')+
-    (!archived?'<div class="account-group-footer"><button type="button" class="btn link" data-add-account-department="'+esc(code)+'">'+icon('plus')+'Add '+esc(code)+' staff account</button></div>':'')+'</details>').join('') || '<div class="empty"><h2>No matching accounts</h2><p>Try another name, username or division.</p></div>';
+    (!archived&&state.departments.some(d=>d.code===code)?'<div class="account-group-footer"><button type="button" class="btn link" data-add-account-department="'+esc(code)+'">'+icon('plus')+'Add '+esc(code)+' staff account</button></div>':'')+'</details>').join('') || '<div class="empty"><h2>No matching accounts</h2><p>Try another name, username or division.</p></div>';
 }
 document.addEventListener('toggle',e=>{
   const code=e.target.dataset?.accountGroup;
@@ -1401,6 +1419,7 @@ document.addEventListener('click', async e => {
       navigateWorkspace({registerKind:'',registerKey:'',internalDirection:'',sortColumn:'',collection:target.dataset.source,page:'documents',query:'',status:'',department:'',inboxScope:'all'});return;
     }
     if (target.dataset.map) return mappingDialog(target.dataset.map);
+    if(target.dataset.divisionAction)return divisionLifecycle(target.dataset.divisionAction,target.dataset.divisionCode);
     if (target.dataset.editAccount) return editAccount(target.dataset.editAccount);
     if (target.dataset.purgeAccount) return purgeAccount(target.dataset.purgeAccount);
     if (target.dataset.addAccountDepartment) return addAccount(target.dataset.addAccountDepartment);
@@ -1432,7 +1451,7 @@ document.addEventListener('click', async e => {
       case 'confirmlogout':
         target.disabled=true;
         try {
-          await api('/api/logout', {}); state.selected.clear(); state.selecting=false; state.collection = ''; state.page = 'dashboard'; state.settingsOpen = false;
+          await api('/api/logout', {});clearEvidenceCache();state.record=null;state.dirty=false; state.selected.clear(); state.selecting=false; state.collection = ''; state.page = 'dashboard'; state.settingsOpen = false;
           state.department='';state.departmentsOpen=false;state.deletedSelected.clear();state.importSelected.clear();state.deletedSelecting=false;state.importSelecting=false;
           state.registerKind='';state.registerKey='';state.internalDirection='';state.sortColumn='';state.inboxScope='all';state.year='';state.date='';state.navigation=[];
           accountScope='current';accountDepartment='';accountQuery='';expandedAccountDepartments.clear();
@@ -1512,10 +1531,11 @@ document.addEventListener('click', async e => {
         } catch(err) {target.disabled=false;throw err;}
         break;
       }
-      case 'backrecord': renderRecord(); break;
+      case 'closerecord': closeRecord(); break;
+      case 'backrecord': $('dialog').close();renderRecord(state.recordTab||'details'); break;
       case 'confirmdelete':
         await api('/api/archive', {id:state.record.id, version:state.record.version});
-        $('dialog').close(); await loadData(); render(); toast('Document moved to Deleted.'); break;
+        $('dialog').close(); await loadData(); closeRecord(true); toast('Document moved to Deleted.'); break;
       case 'password': changePassword(); break;
       case 'addaccount': await addAccount(); break;
       case 'adddepartment': addDepartment(); break;
@@ -1536,4 +1556,56 @@ document.addEventListener('click', async e => {
     }
   } catch (err) { showError(err); }
 });
+function divisionDirectory(){
+  const list=state.divisions||[],active=list.filter(d=>!d.archived_at),archived=list.filter(d=>d.archived_at);
+  const group=(rows,isArchived)=>'<details class="division-directory" '+(!isArchived?'open':'')+'><summary>'+icon('folder')+'<strong>'+(isArchived?'Archived divisions':'Active divisions')+'</strong><span class="count">'+rows.length+'</span></summary>'+(rows.length?'<div class="table-wrap"><table><thead><tr><th>Division</th><th>Name</th><th>Actions</th></tr></thead><tbody>'+rows.map(d=>'<tr><td><strong>'+esc(d.code)+'</strong></td><td>'+esc(d.name)+'</td><td><div class="division-actions" data-menu-label="'+esc(d.code)+' division actions">'+(isArchived?'<button class="btn" data-division-action="restore" data-division-code="'+esc(d.code)+'">'+icon('refresh')+'Restore division</button><button class="btn danger" data-division-action="purge" data-division-code="'+esc(d.code)+'">'+icon('trash')+'Delete permanently</button>':'<button class="btn danger" data-division-action="archive" data-division-code="'+esc(d.code)+'" '+(d.code===state.user.department?'disabled':'')+'>'+icon('trash')+'Archive division</button>')+'</div></td></tr>').join('')+'</tbody></table></div>':'<p class="muted">No archived divisions.</p>')+'</details>';
+  return group(active,false)+group(archived,true);
+}
+function divisionLifecycle(action,code){
+  const division=state.divisions.find(d=>d.code===code);if(!division)return;
+  const title={archive:'Archive division',restore:'Restore division',purge:'Permanently delete division'}[action];
+  modal(title,division.code+' — '+division.name,'<form id="divisionLifecycleForm" class="stack"><p>'+({archive:'Affected assignments will move to Needs Classification. This division’s accounts will be archived and signed out. Documents and original source values will be retained.',restore:'Restore the division and the accounts archived with it to their previous access settings. Exact matching will restore eligible assignments; private routes keep their original personnel.',purge:'Remove this archived division from the directory. Documents stay in Needs Classification and personnel accounts stay archived. This division entry cannot be restored.'}[action])+'</p>'+(action==='purge'?'<label>Type '+esc(code)+' to confirm<input name="confirmation" autocomplete="off" required></label>':'')+'</form>',button('Cancel','close')+'<button class="btn '+(action==='restore'?'primary':'danger')+'" form="divisionLifecycleForm">'+title+'</button>','compact');
+  $('divisionLifecycleForm').onsubmit=async e=>{e.preventDefault();e.submitter.disabled=true;try{await api('/api/division-'+action,{code,version:division.version,confirmation:e.target.elements.confirmation?.value||''});$('dialog').close();await loadData();await renderAccounts();toast(title+' completed.');}catch(error){showError(error);e.submitter.disabled=false;}};
+}
+function evidenceEntry(link){
+  if(link.dataset.fileId)return {type:'file',name:link.dataset.fileName,url:'/api/file/'+link.dataset.fileId};
+  if(link.dataset.movRecord){const record=[...state.rows,...state.deleted].find(r=>r.id===link.dataset.movRecord)||(state.record?.id===link.dataset.movRecord?state.record:null);return record?.movs?.[link.dataset.movColumn]?.[Number(link.dataset.movIndex)];}
+  if(link.dataset.externalEvidence)return {type:'link',name:link.textContent,url:link.href};
+}
+function supportingText(value){
+  return String(value).split(/(https?:\/\/[^\s<>]+)/g).map(part=>/^https?:\/\//.test(part)?'<a data-external-evidence="true" href="'+esc(part)+'">'+esc(compactLinkLabel(part))+'</a>':esc(part)).join('');
+}
+// A bounded cache reuses the authenticated original/PDF preview between hover and view.
+const evidenceCache=new Map();
+function clearEvidenceCache(){hideEvidenceHover();for(const pending of evidenceCache.values())pending.then(item=>URL.revokeObjectURL(item.url)).catch(()=>{});evidenceCache.clear();}
+async function cachedEvidence(id){
+  if(evidenceCache.has(id))return evidenceCache.get(id);
+  const pending=(async()=>{const response=await fetch('/api/file-preview/'+encodeURIComponent(id));if(!response.ok)throw Error((await response.json()).error||'Preview unavailable.');return {type:response.headers.get('Content-Type')||'',url:URL.createObjectURL(await response.blob())};})();
+  evidenceCache.set(id,pending);
+  try{const result=await pending;while(evidenceCache.size>8){const first=evidenceCache.keys().next().value;if(first===id)break;const removed=evidenceCache.get(first);evidenceCache.delete(first);removed.then(item=>URL.revokeObjectURL(item.url)).catch(()=>{});}return result;}
+  catch(error){evidenceCache.delete(id);throw error;}
+}
+let hoverTimer,hoverAnchor,hoverCard;
+function hideEvidenceHover(){clearTimeout(hoverTimer);hoverAnchor?.removeAttribute('aria-describedby');hoverAnchor=null;hoverCard?.remove();hoverCard=null;}
+function showEvidenceHover(anchor){
+  hideEvidenceHover();const entry=evidenceEntry(anchor);if(!entry)return;
+  hoverAnchor=anchor;
+  hoverTimer=setTimeout(async()=>{
+    if(hoverAnchor!==anchor||!anchor.isConnected)return;
+    const card=document.createElement('div');hoverCard=card;card.id='evidenceHover';card.className='evidence-hover';card.setAttribute('role','tooltip');
+    card.innerHTML='<strong>'+icon('eye')+'Preview</strong><span>'+esc(compactLinkLabel(entry.name))+'</span><div class="hover-preview-body">'+(entry.type==='link'?'<p>Document at '+esc((()=>{try{return new URL(entry.url).hostname;}catch{return 'the original source';}})())+'</p><small>Click to view. Source permissions may apply.</small>':'<p>Preparing preview…</p>')+'</div><small>Click to view document</small>';
+    (anchor.closest('dialog')||document.body).append(card);anchor.setAttribute('aria-describedby',card.id);
+    const rect=anchor.getBoundingClientRect();card.style.left=Math.max(12,Math.min(rect.left,innerWidth-332))+'px';card.style.top=Math.max(12,Math.min(rect.bottom+8,innerHeight-288))+'px';
+    if(entry.type==='file')try{const preview=await cachedEvidence(entry.url.split('/').pop());if(hoverCard!==card)return;const body=card.querySelector('.hover-preview-body');body.innerHTML=preview.type.startsWith('image/')?'<img alt="File preview" src="'+preview.url+'">':'<iframe tabindex="-1" title="File preview" src="'+preview.url+'#toolbar=0" '+(preview.type.includes('text/html')?'sandbox=""':'')+'></iframe>';}catch(error){if(hoverCard===card)card.querySelector('.hover-preview-body').textContent='Click to view or download the original file.';}
+  },300);
+}
+const evidenceSelector='a[data-file-id],a[data-mov-record],a[data-external-evidence]';
+document.addEventListener('pointerover',e=>{const anchor=e.target.closest(evidenceSelector);if(anchor&&anchor!==hoverAnchor)showEvidenceHover(anchor);});
+document.addEventListener('pointerout',e=>{if(hoverAnchor&&e.target.closest(evidenceSelector)===hoverAnchor&&!hoverAnchor.contains(e.relatedTarget))hideEvidenceHover();});
+document.addEventListener('focusin',e=>{const anchor=e.target.closest(evidenceSelector);if(anchor)showEvidenceHover(anchor);});
+document.addEventListener('focusout',e=>{if(e.target.closest(evidenceSelector))hideEvidenceHover();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hideEvidenceHover();});
+document.addEventListener('scroll',hideEvidenceHover,true);
+document.addEventListener('click',async e=>{hideEvidenceHover();const anchor=e.target.closest('a[data-external-evidence]');if(anchor){e.preventDefault();try{await viewEvidence(evidenceEntry(anchor));}catch(error){showError(error);}}});
+
 start();

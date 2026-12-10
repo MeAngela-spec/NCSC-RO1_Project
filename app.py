@@ -127,6 +127,8 @@ def init():
             c.execute("ALTER TABLE records ADD COLUMN register_override TEXT NOT NULL DEFAULT ''")
         if "comment_text" not in record_columns:
             c.execute("ALTER TABLE records ADD COLUMN comment_text TEXT NOT NULL DEFAULT ''")
+        if "pending_assignments" not in record_columns:
+            c.execute("ALTER TABLE records ADD COLUMN pending_assignments TEXT NOT NULL DEFAULT '[]'")
         file_columns = {row["name"] for row in c.execute("PRAGMA table_info(files)")}
         if "slot" not in file_columns:
             c.execute("ALTER TABLE files ADD COLUMN slot INTEGER NOT NULL DEFAULT 1")
@@ -166,6 +168,13 @@ def init():
                 department TEXT NOT NULL, routing_revision INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id), at TEXT NOT NULL,
                 PRIMARY KEY(record_id,department,routing_revision,user_id));
         """)
+        division_columns = {row['name'] for row in c.execute('PRAGMA table_info(departments)')}
+        for column, declaration in {'archived_at':'TEXT','deleted_at':'TEXT','version':'INTEGER NOT NULL DEFAULT 1'}.items():
+            if column not in division_columns:
+                c.execute('ALTER TABLE departments ADD COLUMN '+column+' '+declaration)
+        c.execute('''CREATE TABLE IF NOT EXISTS division_account_holds(
+            code TEXT NOT NULL,user_id INTEGER NOT NULL REFERENCES users(id),was_active INTEGER NOT NULL,
+            archived_at TEXT NOT NULL,PRIMARY KEY(code,user_id))''')
         # Retain prior acknowledgements when upgrading from per-person shared receipts.
         if not c.execute("SELECT 1 FROM app_metadata WHERE key='shared_acknowledgements_v1'").fetchone():
             c.execute("""INSERT OR IGNORE INTO department_acknowledgements
@@ -180,11 +189,11 @@ def init():
                 SELECT record_id,department,routing_revision,user_id,at FROM department_acknowledgements""")
             c.execute("INSERT INTO app_metadata VALUES('personal_shared_receipts_v1',?)", (now(),))
         for code,name in DEPARTMENTS.items():
-            c.execute("INSERT OR IGNORE INTO departments VALUES(?,?,?)", (code,name,now()))
+            c.execute("INSERT OR IGNORE INTO departments(code,name,created) VALUES(?,?,?)", (code,name,now()))
         for row in c.execute("SELECT DISTINCT department FROM users WHERE deleted_at IS NULL").fetchall():
             code = row["department"].strip().upper()
             if code:
-                c.execute("INSERT OR IGNORE INTO departments VALUES(?,?,?)", (code,DEPARTMENTS.get(code,code),now()))
+                c.execute("INSERT OR IGNORE INTO departments(code,name,created) VALUES(?,?,?)", (code,DEPARTMENTS.get(code,code),now()))
         finish_file_deletions(c)
 
 def administration_event(c, user, action, details):
@@ -611,6 +620,9 @@ def get_record(c, rid):
     result["assignments"] = json.loads(result["assignments"]) if result["assignments"] is not None else [
         {"division":code,"user_ids":[result["assigned_user_id"]] if result["assigned_user_id"] is not None else []}
         for code in result["departments"]]
+    result['pending_assignments'] = json.loads(result['pending_assignments'])
+    result['departments'] = list(dict.fromkeys(group['division'] for group in result['assignments']))
+    result['needs_classification'] = bool(result['pending_assignments']) or not result['assignments']
     result["assigned_user_ids"] = list(dict.fromkeys(uid for group in result["assignments"] for uid in group["user_ids"]))
     result["shared_divisions"] = [group["division"] for group in result["assignments"] if not group["user_ids"]]
     result["is_inter_division"] = len({group["division"] for group in result["assignments"]}) > 1
@@ -669,7 +681,73 @@ def normalized_date(value):
 
 
 def department_catalog(c):
-    return {row["code"]:row["name"] for row in c.execute("SELECT code,name FROM departments ORDER BY created,code")}
+    return {row["code"]:row["name"] for row in c.execute("SELECT code,name FROM departments WHERE archived_at IS NULL AND deleted_at IS NULL ORDER BY created,code")}
+
+def reconcile_divisions(c, actor):
+    """Exact, unambiguous matches only. A private route never becomes shared."""
+    catalog = department_catalog(c)
+    for row in c.execute("SELECT id FROM records WHERE pending_assignments<>'[]'").fetchall():
+        record = get_record(c,row['id'])
+        groups, pending = list(record['assignments']), []
+        for held in record['pending_assignments']:
+            aliases = {norm(held['division']), norm(held.get('name',''))} - {''}
+            matches = [code for code,name in catalog.items() if aliases & {norm(code),norm(name)}]
+            if len(matches) != 1:
+                pending.append(held); continue
+            code = matches[0]
+            users = held['user_ids']
+            valid = all(c.execute("""SELECT 1 FROM users WHERE id=? AND department=? COLLATE NOCASE
+                AND active=1 AND archived_at IS NULL AND deleted_at IS NULL AND account_type='individual'""",
+                (uid,code)).fetchone() for uid in users)
+            existing = next((g for g in groups if g['division']==code),None)
+            if not valid or (existing and existing['user_ids']!=users):
+                pending.append(held); continue
+            if not existing: groups.append({'division':code,'user_ids':users})
+        if pending != record['pending_assignments']:
+            c.execute('''UPDATE records SET assignments=?,assigned_user_id=?,pending_assignments=?,
+                version=version+1,routing_revision=routing_revision+1 WHERE id=?''',
+                (json.dumps(groups),legacy_assignee(groups),json.dumps(pending),record['id']))
+            event(c,record['id'],actor,'Division assignments automatically classified by exact code/name match')
+
+def change_division(c, actor, division, action):
+    code = division['code']
+    if action == 'archive':
+        if division['archived_at']: raise ValueError('This division is already archived.')
+        if code.upper() == actor['department'].upper():
+            raise ValueError('Another administrator outside this division must archive it.')
+        if c.execute("SELECT 1 FROM users WHERE department=? COLLATE NOCASE AND role='admin' AND active=1 AND archived_at IS NULL AND deleted_at IS NULL",(code,)).fetchone() and not c.execute(
+            "SELECT 1 FROM users WHERE department<>? COLLATE NOCASE AND role='admin' AND active=1 AND archived_at IS NULL AND deleted_at IS NULL",(code,)).fetchone():
+            raise ValueError('Keep at least one active administrator.')
+        # Capture legacy routes while the division is still active, including deleted records.
+        for row in c.execute('SELECT id FROM records').fetchall():
+            record=get_record(c,row['id'])
+            affected=[g for g in record['assignments'] if g['division'].upper()==code.upper()]
+            if not affected: continue
+            groups=[g for g in record['assignments'] if g not in affected]
+            pending=record['pending_assignments']+[{**g,'name':division['name']} for g in affected]
+            c.execute('''UPDATE records SET assignments=?,assigned_user_id=?,pending_assignments=?,
+                version=version+1,routing_revision=routing_revision+1 WHERE id=?''',
+                (json.dumps(groups),legacy_assignee(groups),json.dumps(pending),record['id']))
+            event(c,record['id'],actor,'Division '+code+' archived; affected recipients moved to Needs Classification')
+        stamp=now()
+        for account in c.execute('SELECT * FROM users WHERE department=? COLLATE NOCASE AND archived_at IS NULL AND deleted_at IS NULL',(code,)).fetchall():
+            c.execute('INSERT OR REPLACE INTO division_account_holds VALUES(?,?,?,?)',(code,account['id'],account['active'],stamp))
+            c.execute('UPDATE users SET active=0,archived_at=?,recovery=NULL WHERE id=?',(stamp,account['id']))
+            invalidate_sessions(account['id'])
+        c.execute('UPDATE departments SET archived_at=?,version=version+1 WHERE code=?',(stamp,code))
+    elif action == 'restore':
+        if not division['archived_at']: raise ValueError('Archive this division first.')
+        c.execute('UPDATE departments SET archived_at=NULL,version=version+1 WHERE code=?',(code,))
+        for held in c.execute('SELECT * FROM division_account_holds WHERE code=?',(code,)).fetchall():
+            c.execute('UPDATE users SET active=?,archived_at=NULL WHERE id=? AND archived_at=? AND deleted_at IS NULL',
+                (held['was_active'],held['user_id'],held['archived_at']))
+        c.execute('DELETE FROM division_account_holds WHERE code=?',(code,))
+        reconcile_divisions(c,actor)
+    elif action == 'purge':
+        if not division['archived_at']: raise ValueError('Archive this division before permanently deleting it.')
+        c.execute('UPDATE departments SET deleted_at=?,version=version+1 WHERE code=?',(now(),code))
+        c.execute('DELETE FROM division_account_holds WHERE code=?',(code,))
+    administration_event(c,actor,'Division '+{'archive':'archived','restore':'restored','purge':'permanently deleted'}[action],{'code':code,'name':division['name']})
 
 def require_department(c, code):
     code = str(code).strip().upper()
@@ -888,8 +966,11 @@ def office_converter():
     return None
 
 def render_slip_pdf(docx_bytes):
+    return render_office_pdf(docx_bytes, ".docx")
+
+def render_office_pdf(docx_bytes, extension):
     """Export through the bundled renderer, or the developer's office renderer."""
-    key = ("pdf", hashlib.sha256(docx_bytes).digest())
+    key = ("pdf", extension, hashlib.sha256(docx_bytes).digest())
     cached = RENDER_CACHE.get(key)
     if cached is not None:
         return cached
@@ -899,14 +980,14 @@ def render_slip_pdf(docx_bytes):
         if cached is not None:
             return cached
         directory = Path(folder)
-        source = directory / "Routing-Slip.docx"
+        source = directory / ("Routing-Slip"+extension)
         destination = directory / "Routing-Slip.pdf"
         source.write_bytes(docx_bytes)
         if converter:
             profile = (directory / "office-profile").as_uri()
             command = [converter, "-env:UserInstallation="+profile, "--headless", "--convert-to", "pdf",
                        "--outdir", str(directory), str(source)]
-        elif os.name == "nt":
+        elif os.name == "nt" and extension == ".docx":
             # Word is used only on the local host through its installed COM server.
             script = ROOT / "print-with-word.ps1"
             command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
@@ -1050,8 +1131,8 @@ def preview_file(file):
     extension = Path(file["name"]).suffix.lower()
     if extension in (".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp"):
         return raw, mimetypes.guess_type(file["name"])[0]
-    if extension == ".docx":
-        return render_slip_pdf(raw), "application/pdf"
+    if extension in (".doc", ".docx", ".xlsx", ".xls", ".odt", ".ods", ".ppt", ".pptx"):
+        return render_office_pdf(raw, extension), "application/pdf"
     key = ("preview", extension, file["name"], hashlib.sha256(raw).digest())
     cached = RENDER_CACHE.get(key)
     if cached is not None:
@@ -1067,16 +1148,6 @@ def preview_file(file):
             body+="<h2>Attachments</h2><ul>"+"".join("<li>"+html.escape(a["name"])+"</li>" for a in attachments)+"</ul>"
     elif extension in (".txt", ".csv", ".log"):
         body = "<pre>"+html.escape(raw.decode("utf-8-sig", errors="replace"))+"</pre>"
-    elif extension == ".xlsx":
-        import openpyxl
-        workbook = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
-        body = "<p>Preview shows up to 200 rows and 30 columns per worksheet. Download the file for its complete original formatting.</p>"
-        for sheet in workbook:
-            body += "<h2>"+html.escape(sheet.title)+"</h2><table>"
-            for row in sheet.iter_rows(max_row=min(sheet.max_row or 0,200), max_col=min(sheet.max_column or 0,30), values_only=True):
-                body += "<tr>"+"".join("<td>"+html.escape(value_text(value))+"</td>" for value in row)+"</tr>"
-            body += "</table>"
-        workbook.close()
     else:
         raise ValueError("This file type can be downloaded and opened in its desktop application. Inline preview is available for PDF, images, Word, Excel and text files.")
     content = ("<!doctype html><html><head><meta charset='utf-8'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'\"><style>"+styles+"</style></head><body><h1>"+title+"</h1>"+body+"</body></html>").encode()
@@ -1273,6 +1344,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/directory":
                 self.respond(200, [dict(r) for r in c.execute(
                     "SELECT id,name,username,department FROM users WHERE active=1 AND archived_at IS NULL AND account_type='individual' AND role!='viewer' ORDER BY department,name")])
+            elif path == "/api/divisions":
+                if user['role'] != 'admin': raise PermissionError('Administrator access required.')
+                self.respond(200,[dict(row) for row in c.execute('SELECT code,name,archived_at,version FROM departments WHERE deleted_at IS NULL ORDER BY created,code')])
             elif path == "/api/departments":
                 catalog = department_catalog(c)
                 self.respond(200, [{"code":code,"name":name} for code,name in catalog.items()
@@ -1482,6 +1556,17 @@ class Handler(BaseHTTPRequestHandler):
                 elif shared and member_added and r["is_inter_division"]:
                     event(c,r["id"],user,"Individual acknowledgement recorded (" + department + ")")
                 self.respond(200,{"ok":True})
+            elif path in ('/api/division-archive','/api/division-restore','/api/division-purge'):
+                if user['role'] != 'admin': raise PermissionError('Administrator access required.')
+                division=c.execute('SELECT * FROM departments WHERE code=? AND deleted_at IS NULL',(str(body.get('code','')).upper(),)).fetchone()
+                if not division: raise ValueError('Division not found.')
+                if body.get('version') != division['version']:
+                    self.respond(409,{'error':'This division changed. Refresh Account Management before continuing.'}); return
+                action=path.rsplit('-',1)[1]
+                if action=='purge' and str(body.get('confirmation','')).strip()!=division['code']:
+                    raise ValueError('Type the exact division code to confirm permanent deletion.')
+                change_division(c,user,division,action)
+                self.respond(200,{'ok':True})
             elif path == "/api/departments":
                 if user["role"] != "admin":
                     raise PermissionError("Administrator access required.")
@@ -1489,10 +1574,14 @@ class Handler(BaseHTTPRequestHandler):
                 name = str(body.get("name", "")).strip()
                 if not re.fullmatch(r"[A-Z][A-Z0-9_-]{1,19}", code) or not 2 <= len(name) <= 120:
                     raise ValueError('Use a 2–20 character division code and a 2–120 character division name.')
-                if code in department_catalog(c):
+                existing=c.execute('SELECT * FROM departments WHERE code=?',(code,)).fetchone()
+                if existing and not existing['deleted_at']:
                     raise ValueError('That division code already exists.')
-                c.execute("INSERT INTO departments VALUES(?,?,?)", (code,name,now()))
+                c.execute('''INSERT INTO departments(code,name,created) VALUES(?,?,?)
+                    ON CONFLICT(code) DO UPDATE SET name=excluded.name,created=excluded.created,
+                    archived_at=NULL,deleted_at=NULL,version=departments.version+1''',(code,name,now()))
                 administration_event(c,user,'Division added',{"code":code,"name":name})
+                reconcile_divisions(c,user)
                 self.respond(200,{"ok":True,"code":code})
             elif path == "/api/account-purge":
                 if user["role"] != "admin":
@@ -1617,6 +1706,10 @@ class Handler(BaseHTTPRequestHandler):
                             cells.get(r["mappings"].get("action"), "") != r["cells"].get(r["mappings"].get("action"), ""))
                 c.execute("UPDATE records SET cells=?,comment_text=?,assigned_user_id=?,assignments=?,version=version+1,routing_revision=routing_revision+? WHERE id=?",
                           (json.dumps(cells), comment, staff_id, json.dumps(groups), int(rerouted), r["id"]))
+                if body.get('resolve_pending'):
+                    if not role_editor(user) or 'assignments' not in body or not groups:
+                        raise ValueError('Choose recipients before resolving pending assignments.')
+                    c.execute("UPDATE records SET pending_assignments='[]' WHERE id=?",(r['id'],))
                 event(c, r["id"], user, "Updated record")
                 if comment != r["comment_text"]:
                     event(c,r["id"],user,"Comments updated: " + (comment or "[cleared]"))
@@ -1862,6 +1955,8 @@ class Handler(BaseHTTPRequestHandler):
                 if target["id"] == user["id"]:
                     raise ValueError("You cannot archive your signed-in account.")
                 archive = path == "/api/account-archive"
+                if not archive: require_department(c,target['department'])
+                c.execute('DELETE FROM division_account_holds WHERE user_id=?',(target['id'],))
                 if archive and target["archived_at"]:
                     raise ValueError("This account is already archived.")
                 if not archive and not target["archived_at"]:
@@ -1907,6 +2002,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('That division username already exists.')
                 c.execute("UPDATE users SET username=?,name=?,department=?,role=?,active=?,account_type=? WHERE id=?",
                           (username, name, department, role, active, account_type, target["id"]))
+                c.execute('DELETE FROM division_account_holds WHERE user_id=?',(target['id'],))
+                reconcile_divisions(c,user)
                 if not active:
                     invalidate_sessions(target["id"])
                 self.respond(200, {"ok": True})
