@@ -62,3 +62,15 @@
 - Multiple recipient rows for one subject use the original slip and allow
   print-only date/time edits. Validate row keys and record versions; never write
   printing overrides back into document records.
+
+## Approved Account Management presentation
+
+- Use the owner's cropped Clean Directory reference for the content only. Retain
+  the existing global sidebar, top wave header, official seal and frozen login.
+- Keep Personnel / Divisions / Archive tabs, the compact filter toolbar, alternating
+  pale-blue table rows, round initials, status pills, horizontal three-dot menus
+  and bottom pagination. Counts come from actual data; never seed preview names.
+- Add division uses the light-blue outlined folder-plus button; Add personnel
+  uses the blue gradient plus button. Both stay directly visible in the heading.
+- Archive separates personnel and divisions, preserving their existing confirmations,
+  access checks and document history. Scope directory styles to its own surface.

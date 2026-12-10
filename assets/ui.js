@@ -82,7 +82,7 @@
   function position() {
     if(!active)return;
     const {node,control}=active,r=control.trigger.getBoundingClientRect(),vw=document.documentElement.clientWidth,vh=window.innerHeight;
-    const menuWidth=control.type==='menu'?Math.max(120,Math.min(256,Math.max(...[...node.querySelectorAll('[role=menuitem]')].map(item=>item.textContent.trim().length),4)*6.8+58)):0;
+    const menuWidth=control.type==='menu'?Math.max(control.accountMenu?194:120,Math.min(256,Math.max(...[...node.querySelectorAll('[role=menuitem]')].map(item=>item.textContent.trim().length),4)*6.8+58)):0;
     const width=Math.min(control.type==='date'?320:control.type==='menu'?menuWidth:Math.max(r.width,260),vw-24);
     const needed=control.type==='date'?380:control.type==='menu'?Math.max(140,Math.min(360,node.scrollHeight)):260;
     const above=r.top-16,below=vh-r.bottom-16,up=below<needed&&above>below;
@@ -92,7 +92,7 @@
   }
   function popup(control) {
     close(false);
-    const node=document.createElement('div');node.id='ncsc-picker-'+(++sequence);node.className='ui-popover ui-'+control.type+'-popover';
+    const node=document.createElement('div');node.id='ncsc-picker-'+(++sequence);node.className='ui-popover ui-'+control.type+'-popover'+(control.accountMenu?' ui-account-menu-popover':'');
     node.setAttribute('popover','manual');(control.field.closest('dialog')||document.body).append(node);
     control.trigger.setAttribute('aria-controls',node.id);control.trigger.setAttribute('aria-expanded','true');control.wrap.classList.add('ui-open');
     active={control,node};
@@ -247,7 +247,7 @@
     const items=[...group.children].filter(el=>el.matches('button,a.btn[href]')&&
       !['selectmode','selectimports','adddepartment','addaccount'].includes(el.dataset.action)&&
       !(group.closest('.page-heading')&&['new','import'].includes(el.dataset.action))).sort((a,b)=>Number(a.classList.contains('danger'))-Number(b.classList.contains('danger')));
-    if(!items.length||items.length<2&&!group.matches('.row-actions,.account-actions'))return;
+    if(!items.length||items.length<2&&!group.matches('.row-actions,.account-actions,.division-actions'))return;
     const row=group.closest('tr'),source=group.closest('.source-card'),card=group.closest('.card');
     const label=group.dataset.menuLabel || (group.matches('.row-actions')?'Document actions: '+(row.querySelector('.ref')?.textContent||row.querySelector('.document-subject')?.textContent||'record'):
       group.matches('.account-actions')?'Account actions: '+(row.querySelector('td strong')?.textContent||'account'):
@@ -256,9 +256,9 @@
       group.closest('.print-tray')?'Selected items actions':group.matches('.filter-actions')?'Filter actions':(card?.querySelector('h2')?.textContent||'List')+' actions');
     const wrap=document.createElement('span');wrap.className='ui-action-menu';
     const trigger=button(label,'ui-menu-trigger');trigger.title=label;trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded','false');
-    trigger.innerHTML=group.dataset.menuStyle==='lines'?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>':'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
+    trigger.innerHTML=group.dataset.menuStyle==='lines'?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>':(group.closest('.account-desk')?'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>':'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>');
     const panel=document.createElement('div');panel.className='ui-menu-items';panel.hidden=true;
-    const control={field:wrap,wrap,trigger,type:'menu'};menus.set(group,control);
+    const control={field:wrap,wrap,trigger,type:'menu',accountMenu:Boolean(group.closest('.account-desk'))};menus.set(group,control);
     items[0].before(wrap);let destructive=false;
     items.forEach(item=>{
       if(item.classList.contains('danger')&&!destructive&&panel.children.length){const divider=document.createElement('div');divider.className='ui-menu-divider';divider.setAttribute('role','separator');panel.append(divider);}

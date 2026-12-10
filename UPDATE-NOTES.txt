@@ -1,3 +1,26 @@
+10 DECEMBER 2026 - 0.6.1 - EXPERIMENT: APPROVED ACCOUNT MANAGEMENT DIRECTORY
+
+Applied the owner's cropped Account Management layout inside the existing
+workspace: Personnel / Divisions / Archive tabs, compact combined filters,
+striped directory rows, blue initials avatars, status pills, horizontal three-dot
+action menus, bottom pagination and the approved two blue creation buttons.
+The sidebar and wave header remain the existing ones; no duplicate shell added.
+
+Personnel can be filtered by name/username, division, access and status together.
+Pagination applies to filtered personnel and division lists. Search/filter/tab
+changes reset the page, and mutation refreshes clamp it to available results.
+The Archive tab separates archived personnel and divisions. Existing account
+edit/recovery/archive/restore/delete and division lifecycle rules are preserved.
+Buttons, tab keyboard navigation and menu icons remain accessible. Counts are
+calculated from real data; there are no sample accounts or division records.
+
+The original NCSC seal, login presentation, document layouts, assignments and
+source records are unchanged. Styling is confined to the account directory and
+its own menus. Narrow screens retain readable controls and scrollable tables.
+Installer version: 0.6.1. Experiment only.
+
+--- PREVIOUS UPDATES ---
+
 10 DECEMBER 2026 - 0.6.0 - EXPERIMENT: MODERN REGISTRY AND DIVISION LIFECYCLE
 
 View and Edit are full workspace pages using the approved Modern Registry layout:

@@ -5,9 +5,19 @@ Python document routing and tracking for NCSC Regional Office I. The starting
 source is the `NCSC_RO1.zip` supplied on 24 November 2026. Existing document
 flows, NCSC assets, routing-slip template and sample files are retained.
 
-## Experiment — Modern Registry (0.6.0)
+## Experiment — Account Directory (0.6.1)
 
 This version is published only on `Experiment`. The `main` branch is unchanged.
+Account Management follows the approved cropped Clean Directory design inside
+the existing workspace. Personnel, Divisions and Archive are separate tabs. The
+Personnel directory has combined name/username, division, access and status
+filters; round initials, alternating pale-blue rows, status pills, horizontal
+three-dot actions and working pagination. Add division uses the approved light
+blue outlined button; Add personnel uses the approved blue gradient button.
+Archive separates personnel and divisions with their existing restore, permanent
+delete and confirmation behavior. Totals use live records; no demo personnel or
+divisions are added. The global header, sidebar, seal and login remain unchanged.
+
 View/Edit now use the approved Modern Registry page layout inside the existing
 workspace: official agency header, compact adaptive fields, grouped recipients,
 files/MOVs and acknowledgement history. View actions sit at the upper right below

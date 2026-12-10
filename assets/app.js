@@ -40,12 +40,16 @@ const shapes = {
   plus:'<path d="M12 5v14M5 12h14"/>',
   print:'<path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/>',
   refresh:'<path d="M20 7v5h-5M4 17v-5h5M5 7a8 8 0 0 1 13-2l2 2M4 17l2 2a8 8 0 0 0 13-2"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>',
   help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 8a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4m0 4h.01"/>',
   logout:'<path d="M9 3H4v18h5m0-9h12m-4-4 4 4-4 4"/>',
   lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4m-4 5v2"/>',
   eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   eyeoff:'<path d="m3 3 18 18M10.6 5.1 12 5c6 0 10 7 10 7a20 20 0 0 1-3.2 3.7M6.1 6.1C3.5 8.2 2 12 2 12s4 7 10 7a11 11 0 0 0 5.9-1.9M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   close:'<path d="m6 6 12 12M6 18 18 6"/>',
+  folderplus:'<path d="M3 6h7l2 3h9v12H3zM16 12v6m-3-3h6"/>',
+  layers:'<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>',
+  archive:'<rect x="3" y="3" width="18" height="4" rx="1"/><path d="M5 7v14h14V7M9 11h6"/>',
   folder:'<path d="M3 6h7l2 3h9v12H3z"/>',
   edit:'<path d="m14 5 5 5M4 20l5-1L21 7l-5-5L4 14v6Z"/>'
 };
@@ -1181,54 +1185,70 @@ function exportDialog(selectedOnly = false) {
 }
 
 
-/* Department administration */
+/* Account directory: Personnel, Divisions and Archive share one compact register. */
 let accounts = [];
-let accountScope = 'current';
-let accountDepartment = '', accountQuery = '';
-const expandedAccountDepartments = new Set();
+let accountScope = 'current', accountTab = 'personnel', accountArchive = 'personnel';
+let accountDepartment = '', accountQuery = '', accountRole = '', accountStatus = '', accountPage = 1;
+const accountPageSize = 10;
+const accountRoleName = role => ({admin:'Administrator',records:'Records officer',staff:'Staff',viewer:'Read only'}[role]||role);
+const accountInitials = name => String(name||'').trim().split(/\s+/).filter(Boolean).slice(0,2).map(word=>[...word][0]).join('').toLocaleUpperCase()||'?';
+const archivedAccountView = () => accountTab==='archive';
+const divisionAccountView = () => accountTab==='divisions'||(archivedAccountView()&&accountArchive==='divisions');
 async function renderAccounts() {
-  [accounts,state.divisions]=await Promise.all([api('/api/users'),api('/api/divisions')]);
-  if (state.page!=='accounts') return;
-  if (!expandedAccountDepartments.size) expandedAccountDepartments.add(state.user.department);
-  const archived = accountScope === 'archived';
-  const currentCount = accounts.filter(account=>!account.archived_at).length;
+  const [personnel,divisions]=await Promise.all([api('/api/users'),api('/api/divisions')]);
+  if(state.page!=='accounts')return;
+  accounts=personnel;state.divisions=divisions;renderAccountDesk();
+}
+function renderAccountDesk(){
+  const archived=archivedAccountView(),divisionView=divisionAccountView();
+  accountScope=archived?'archived':'current';
+  const current=accounts.filter(u=>!u.archived_at).length,activeDivisions=(state.divisions||[]).filter(d=>!d.archived_at).length;
   const codes=[...new Set([...state.departments.map(d=>d.code),...accounts.map(u=>u.department)])];
-  if (accountDepartment && !codes.includes(accountDepartment)) accountDepartment='';
-  $('content').innerHTML = pageHeading('Account Management', 'Manage individual personnel accounts, division membership, and access.',
-    button('Add new division','adddepartment','','folder')+button('Add personnel account', 'addaccount', 'primary', 'plus')) +
-    '<section class="card workspace-panel accounts-panel"><div class="card-head"><div><h2>Office accounts</h2><small>Archive personnel accounts to remove access while preserving document history.</small></div></div>' +
-    '<div class="account-scopes" role="group" aria-label="Account list"><button type="button" data-account-scope="current" aria-pressed="'+!archived+'">Current accounts <span>'+currentCount+'</span></button>' +
-    '<button type="button" data-account-scope="archived" aria-pressed="'+archived+'">Archived accounts <span>'+(accounts.length-currentCount)+'</span></button></div>' +
-    '<div class="filters"><label class="search">'+icon('search')+'<input type="search" id="accountSearch" aria-label="Search accounts" placeholder="Search name or username…" value="'+esc(accountQuery)+'"></label>'+
-    '<select id="accountDepartmentFilter" aria-label="Filter accounts by division">'+opts([['','All divisions'],...codes.map(code=>[code,code+' — '+departmentName(code)])],accountDepartment)+'</select></div>'+
-    '<div id="accountGroups"></div></section><p class="account-note">Archived accounts cannot sign in. Their past activity and assignments remain identifiable. Restored accounts stay disabled until an administrator enables them. Keep at least one active administrator.</p>';
+  if(accountDepartment&&!codes.includes(accountDepartment))accountDepartment='';
+  $('content').innerHTML='<section class="account-desk" aria-labelledby="accountDeskTitle">'+
+    '<div class="account-breadcrumb"><button type="button" data-action="settings">Settings</button><span>/</span><span>Account Management</span></div>'+
+    '<header class="account-heading"><div class="account-heading-copy"><div class="account-title-line"><h1 id="accountDeskTitle">Account Management</h1><span class="account-totals">'+current+' '+(current===1?'personnel account':'personnel')+' · '+activeDivisions+' '+(activeDivisions===1?'division':'divisions')+'</span></div><p>Manage personnel accounts and divisions.</p></div><div class="account-heading-actions">'+button('Add division','adddepartment','account-add-division','folderplus')+button('Add personnel','addaccount','primary account-add-personnel','plus')+'</div></header>'+
+    '<div class="account-tabs" role="tablist" aria-label="Account Management sections">'+[['personnel','Personnel','user'],['divisions','Divisions','layers'],['archive','Archive','archive']].map(([key,label,symbol])=>'<button type="button" role="tab" id="accountTab-'+key+'" data-account-tab="'+key+'" aria-selected="'+(accountTab===key)+'" aria-controls="accountRegister" tabindex="'+(accountTab===key?'0':'-1')+'">'+icon(symbol)+label+'</button>').join('')+'</div>'+
+    (archived?'<div class="account-archive-tabs" role="group" aria-label="Archived items">'+[['personnel','Personnel',accounts.filter(u=>u.archived_at).length],['divisions','Divisions',(state.divisions||[]).filter(d=>d.archived_at).length]].map(([key,label,count])=>'<button type="button" data-account-archive="'+key+'" aria-pressed="'+(accountArchive===key)+'">'+label+' <span>'+count+'</span></button>').join('')+'</div>':'')+
+    '<div class="account-filters" role="search" aria-label="Filter '+(divisionView?'divisions':'personnel')+'"><label class="account-search">'+icon('search')+'<input id="accountSearch" type="search" aria-label="Search '+(divisionView?'divisions':'accounts')+'" placeholder="'+(divisionView?'Search division code or name':'Search name or username')+'" value="'+esc(accountQuery)+'"></label>'+
+    (!divisionView?'<label class="account-filter"><span>Division:</span><select id="accountDepartmentFilter" aria-label="Filter accounts by division">'+opts([['','All divisions'],...codes.map(code=>[code,code])],accountDepartment)+'</select></label><label class="account-filter"><span>Access:</span><select id="accountRoleFilter" aria-label="Filter accounts by access">'+opts([['','All roles'],...['admin','records','staff','viewer'].map(role=>[role,accountRoleName(role)])],accountRole)+'</select></label><label class="account-filter"><span>Status:</span><select id="accountStatusFilter" aria-label="Filter accounts by status" '+(archived?'disabled':'')+'>'+opts(archived?[['','Archived']]:[['','All statuses'],['active','Active'],['disabled','Disabled']],accountStatus)+'</select></label>':'<span class="account-division-context">'+(archived?'Archived divisions':'Active divisions')+'</span>')+'</div>'+
+    '<div id="accountRegister" class="account-register" role="tabpanel" aria-labelledby="accountTab-'+accountTab+'" tabindex="0"><div class="account-table-scroll" id="accountTableScroll"><table class="account-directory-table"><caption class="visually-hidden">'+(archived?'Archived ':'Current ')+(divisionView?'divisions':'personnel accounts')+'</caption><thead><tr>'+ (divisionView?'<th scope="col">Division</th><th scope="col">Personnel</th><th scope="col">Status</th>':'<th scope="col">Personnel</th><th scope="col">Division</th><th scope="col">Access</th><th scope="col">Status</th>')+'<th scope="col" class="account-action-column">Actions</th></tr></thead><tbody id="accountRows"></tbody></table></div></div>'+
+    '<footer class="account-directory-footer"><p>'+icon('info')+(archived?'Archived items retain their document history. Restore items here, or delete permanently after confirmation.':'Manage archived accounts and divisions in <button type="button" data-account-tab="archive" class="account-archive-link">Archive.</button>')+'</p><nav id="accountPagination" aria-label="Account directory pagination"></nav></footer></section>';
+  $('accountSearch').oninput=e=>{accountQuery=e.target.value;accountPage=1;drawAccountGroups();};
+  for(const [id,key]of [['accountDepartmentFilter','division'],['accountRoleFilter','role'],['accountStatusFilter','status']]){
+    const field=$(id);if(field)field.onchange=e=>{if(key==='division')accountDepartment=e.target.value;else if(key==='role')accountRole=e.target.value;else accountStatus=e.target.value;accountPage=1;drawAccountGroups();};
+  }
   drawAccountGroups();
-  $('accountSearch').oninput=e=>{accountQuery=e.target.value;drawAccountGroups();};
-  $('accountDepartmentFilter').onchange=e=>{accountDepartment=e.target.value;drawAccountGroups();};
 }
-function accountRows(rows,archived) {
-  return rows.map(u => '<tr><td><strong class="ref">' + esc(u.username) + '</strong>'+(u.id===state.user.id?'<small class="account-you">Your account</small>':'')+'</td><td>' + esc(u.name) + '<small class="account-detail">' + esc(u.department) + ' · ' + esc(u.account_type) + '</small></td><td>' +
-      esc(u.role === 'admin' ? 'ORD administration' : u.role === 'staff' ? 'Assigned documents' : u.role === 'records' ? 'Records administration' : 'Read only') +
-      '<small class="account-detail">' + (archived ? 'Archived · '+esc(formatDate(u.archived_at)) : u.active ? 'Active' : 'Disabled') + '</small></td><td><div class="account-actions">'+
-      (archived ? '<button class="btn view-button" data-restore-account="'+u.id+'">Restore account</button>'+(u.account_type==='individual'?'<button class="btn danger" data-purge-account="'+u.id+'">Delete permanently</button>':'') :
-      '<button class="btn view-button" data-edit-account="' + u.id + '">Edit</button><button class="btn" data-recovery="' + u.id + '">Recovery code</button>'+
-      (u.id!==state.user.id?'<button class="btn danger" data-archive-account="'+u.id+'">Archive</button>':''))+'</div></td></tr>').join('');
+function accountRows(rows,archived){
+  return rows.map(u=>'<tr><td><div class="account-person"><span class="account-initials" aria-hidden="true">'+esc(accountInitials(u.name))+'</span><div><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+(u.account_type==='department'?' · Shared division account':'')+'</small></div></div></td><td>'+esc(u.department)+'</td><td>'+esc(accountRoleName(u.role))+'</td><td><span class="account-state '+(archived?'archived':u.active?'active':'disabled')+'">'+(archived?'Archived':u.active?'Active':'Disabled')+'</span>'+(archived?'<small class="account-archived-date">'+esc(formatDate(u.archived_at))+'</small>':'')+'</td><td class="account-action-column"><div class="account-actions" data-menu-label="Account actions: '+esc(u.name)+'">'+
+    (archived?'<button class="btn view-button" data-restore-account="'+u.id+'">Restore account</button>'+(u.account_type==='individual'?'<button class="btn danger" data-purge-account="'+u.id+'">Delete permanently</button>':''):
+      '<button class="btn view-button" data-edit-account="'+u.id+'">Edit</button><button class="btn" data-recovery="'+u.id+'">Recovery code</button>'+(u.id!==state.user.id?'<button class="btn danger" data-archive-account="'+u.id+'">Archive</button>':''))+'</div></td></tr>').join('');
 }
-function drawAccountGroups() {
-  const archived=accountScope==='archived', query=accountQuery.trim().toLowerCase();
-  const visible=accounts.filter(u=>Boolean(u.archived_at)===archived);
-  const codes=[...new Set([...state.departments.map(d=>d.code),...accounts.map(u=>u.department)])].filter(code=>!accountDepartment||code===accountDepartment);
-  const groups=codes.map(code=>({code,rows:visible.filter(u=>u.department===code&&(!query||[u.name,u.username,u.department].some(v=>String(v).toLowerCase().includes(query))))})).filter(g=>!query||g.rows.length);
-  $('accountGroups').innerHTML=divisionDirectory()+groups.map(({code,rows})=>'<details class="account-department" data-account-group="'+esc(code)+'" '+(query||accountDepartment||expandedAccountDepartments.has(code)?'open':'')+'><summary>'+icon('users')+
-    '<span class="account-department-title"><strong>'+esc(code)+' accounts</strong><small>'+esc(departmentName(code))+'</small></span><span class="account-group-count">'+rows.length+' '+(rows.length===1?'account':'accounts')+'</span><span class="nav-chevron">'+icon('chevron')+'</span></summary>'+
-    (rows.length?'<div class="table-wrap"><table class="accounts-table"><caption class="visually-hidden">'+esc(code)+' '+(archived?'archived':'current')+' accounts</caption><thead><tr><th>Username</th><th>Name / division</th><th>Access / status</th><th>Actions</th></tr></thead><tbody>'+accountRows(rows,archived)+'</tbody></table></div>':'<div class="account-group-empty">No '+(archived?'archived':'current')+' accounts in this division.</div>')+
-    (!archived&&state.departments.some(d=>d.code===code)?'<div class="account-group-footer"><button type="button" class="btn link" data-add-account-department="'+esc(code)+'">'+icon('plus')+'Add '+esc(code)+' staff account</button></div>':'')+'</details>').join('') || '<div class="empty"><h2>No matching accounts</h2><p>Try another name, username or division.</p></div>';
+function accountDivisionRows(rows,archived){
+  return rows.map(d=>'<tr><td><div class="account-person"><span class="account-initials division-initials" aria-hidden="true">'+icon('folder')+'</span><div><strong>'+esc(d.code)+'</strong><small>'+esc(d.name)+'</small></div></div></td><td>'+accounts.filter(u=>u.department===d.code&&!u.archived_at).length+'</td><td><span class="account-state '+(archived?'archived':'active')+'">'+(archived?'Archived':'Active')+'</span>'+(archived?'<small class="account-archived-date">'+esc(formatDate(d.archived_at))+'</small>':'')+'</td><td class="account-action-column"><div class="division-actions" data-menu-label="'+esc(d.code)+' division actions">'+(archived?'<button class="btn" data-division-action="restore" data-division-code="'+esc(d.code)+'">'+icon('refresh')+'Restore division</button><button class="btn danger" data-division-action="purge" data-division-code="'+esc(d.code)+'">'+icon('trash')+'Delete permanently</button>':'<button class="btn" data-add-account-department="'+esc(d.code)+'">'+icon('plus')+'Add personnel</button><button class="btn danger" data-division-action="archive" data-division-code="'+esc(d.code)+'" '+(d.code===state.user.department?'disabled':'')+'>'+icon('archive')+'Archive division</button>')+'</div></td></tr>').join('');
 }
-document.addEventListener('toggle',e=>{
-  const code=e.target.dataset?.accountGroup;
-  if (!code || accountQuery || accountDepartment) return;
-  if (e.target.open) expandedAccountDepartments.add(code);else expandedAccountDepartments.delete(code);
-},true);
+function drawAccountGroups(){
+  if(!$('accountRows'))return;
+  const archived=archivedAccountView(),divisionView=divisionAccountView(),query=accountQuery.trim().toLocaleLowerCase();
+  const divisionOrder=[...new Set(['ORD','OPS','AFS',...state.departments.map(d=>d.code)])];
+  const rank=code=>{const index=divisionOrder.indexOf(code);return index<0?999:index;};
+  const rows=divisionView?(state.divisions||[]).filter(d=>Boolean(d.archived_at)===archived&&(!query||[d.code,d.name].some(v=>v.toLocaleLowerCase().includes(query)))):
+    accounts.filter(u=>Boolean(u.archived_at)===archived&&(!accountDepartment||u.department===accountDepartment)&&(!accountRole||u.role===accountRole)&&(archived||!accountStatus||(accountStatus==='active'?Boolean(u.active):!u.active))&&(!query||[u.name,u.username,u.department].some(v=>v.toLocaleLowerCase().includes(query)))).sort((a,b)=>rank(a.department)-rank(b.department)||a.name.localeCompare(b.name,undefined,{sensitivity:'base'})||a.id-b.id);
+  const pages=Math.max(1,Math.ceil(rows.length/accountPageSize));accountPage=Math.max(1,Math.min(pages,accountPage));
+  const shown=rows.slice((accountPage-1)*accountPageSize,accountPage*accountPageSize);
+  $('accountRows').innerHTML=(divisionView?accountDivisionRows(shown,archived):accountRows(shown,archived))||'<tr><td colspan="'+(divisionView?4:5)+'" class="account-empty">'+(query||accountDepartment||accountRole||accountStatus?'No matching '+(divisionView?'divisions':'accounts')+'. Adjust your filters.':'No '+(archived?'archived ':'')+(divisionView?'divisions':'personnel accounts')+' to display.')+'</td></tr>';
+  $('accountTableScroll').scrollTop=0;
+  const indices=[...new Set([1,accountPage-1,accountPage,accountPage+1,pages].filter(n=>n>=1&&n<=pages))].sort((a,b)=>a-b);
+  $('accountPagination').innerHTML='<span class="account-result-count" aria-live="polite">'+(rows.length?((accountPage-1)*accountPageSize+1)+'–'+Math.min(accountPage*accountPageSize,rows.length)+' of '+rows.length:'0 results')+'</span><button type="button" data-account-page="'+(accountPage-1)+'" aria-label="Previous page" '+(accountPage===1?'disabled':'')+'>'+icon('back')+'</button>'+indices.map((n,i)=>(i&&n-indices[i-1]>1?'<span aria-hidden="true">…</span>':'')+'<button type="button" data-account-page="'+n+'" aria-label="Page '+n+'" '+(accountPage===n?'aria-current="page"':'')+'>'+n+'</button>').join('')+'<button type="button" data-account-page="'+(accountPage+1)+'" aria-label="Next page" '+(accountPage===pages?'disabled':'')+'>'+icon('chevron')+'</button>';
+}
+function changeAccountSection(tab,archive=accountArchive){
+  accountTab=tab;accountArchive=archive;accountScope=tab==='archive'?'archived':'current';accountQuery='';accountDepartment='';accountRole='';accountStatus='';accountPage=1;renderAccountDesk();
+}
+document.addEventListener('keydown',e=>{
+  const tab=e.target.closest('.account-tabs [role=tab]');if(!tab||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+  e.preventDefault();const keys=['personnel','divisions','archive'],index=keys.indexOf(accountTab);const next=e.key==='Home'?0:e.key==='End'?2:(index+(e.key==='ArrowRight'?1:2))%3;changeAccountSection(keys[next]);$('accountTab-'+keys[next]).focus();
+});
 function archiveAccount(id) {
   const account = accounts.find(u=>u.id===Number(id));
   modal('Archive personnel account?', account.username,
@@ -1245,7 +1265,7 @@ function archiveAccount(id) {
 }
 async function restoreAccount(id) {
   await api('/api/account-restore',{id:Number(id)});
-  accountScope='current';await renderAccounts();toast('Account restored as disabled. Choose Edit to review and enable access.');
+  accountTab='personnel';accountScope='current';accountPage=1;await loadData();await renderAccounts();toast('Account restored as disabled. Choose Edit to review and enable access.');
 }
 async function addAccount(department = accountDepartment || state.user.department) {
   state.departments=await api('/api/departments');
@@ -1261,6 +1281,7 @@ async function addAccount(department = accountDepartment || state.user.departmen
     try {
       const body = Object.fromEntries(new FormData(e.target));
       const result = await api('/api/users', body);
+      accountTab='personnel';accountScope='current';accountDepartment=body.department;accountQuery='';accountRole='';accountStatus='';accountPage=1;
       await loadData();await renderAccounts(); recoveryCodes({[body.username.toUpperCase()]:result.recovery_code});
     } catch (err) { showError(err); }
   };
@@ -1273,7 +1294,7 @@ function addDepartment() {
     e.preventDefault();e.submitter.disabled=true;
     try {
       const result=await api('/api/departments',Object.fromEntries(new FormData(e.target)));
-      accountDepartment=result.code;await loadData();await renderAccounts();$('dialog').close();toast('Division added. It is now available for staff and document assignments.');
+      accountTab='divisions';accountScope='current';accountPage=1;accountQuery='';accountDepartment='';await loadData();await renderAccounts();$('dialog').close();toast('Division added. It is now available for staff and document assignments.');
     } catch(error) {showError(error);e.submitter.disabled=false;}
   };
 }
@@ -1419,11 +1440,14 @@ document.addEventListener('click', async e => {
       navigateWorkspace({registerKind:'',registerKey:'',internalDirection:'',sortColumn:'',collection:target.dataset.source,page:'documents',query:'',status:'',department:'',inboxScope:'all'});return;
     }
     if (target.dataset.map) return mappingDialog(target.dataset.map);
+    if(target.dataset.accountTab){changeAccountSection(target.dataset.accountTab);if(target.matches('[role=tab]'))$('accountTab-'+accountTab).focus();return;}
+    if(target.dataset.accountArchive){changeAccountSection('archive',target.dataset.accountArchive);return;}
+    if(target.dataset.accountPage){accountPage=Number(target.dataset.accountPage);drawAccountGroups();document.querySelector('#accountPagination [aria-current=page]')?.focus();return;}
     if(target.dataset.divisionAction)return divisionLifecycle(target.dataset.divisionAction,target.dataset.divisionCode);
     if (target.dataset.editAccount) return editAccount(target.dataset.editAccount);
     if (target.dataset.purgeAccount) return purgeAccount(target.dataset.purgeAccount);
     if (target.dataset.addAccountDepartment) return addAccount(target.dataset.addAccountDepartment);
-    if (target.dataset.accountScope) {accountScope=target.dataset.accountScope;return await renderAccounts();}
+    if (target.dataset.accountScope) {changeAccountSection(target.dataset.accountScope==='archived'?'archive':'personnel');return;}
     if (target.dataset.archiveAccount) return archiveAccount(target.dataset.archiveAccount);
     if (target.dataset.restoreAccount) return await restoreAccount(target.dataset.restoreAccount);
     if (target.dataset.recovery) return requestRecovery(target.dataset.recovery);
@@ -1454,7 +1478,7 @@ document.addEventListener('click', async e => {
           await api('/api/logout', {});clearEvidenceCache();state.record=null;state.dirty=false; state.selected.clear(); state.selecting=false; state.collection = ''; state.page = 'dashboard'; state.settingsOpen = false;
           state.department='';state.departmentsOpen=false;state.deletedSelected.clear();state.importSelected.clear();state.deletedSelecting=false;state.importSelecting=false;
           state.registerKind='';state.registerKey='';state.internalDirection='';state.sortColumn='';state.inboxScope='all';state.year='';state.date='';state.navigation=[];
-          accountScope='current';accountDepartment='';accountQuery='';expandedAccountDepartments.clear();
+          accountScope='current';accountTab='personnel';accountArchive='personnel';accountDepartment='';accountQuery='';accountRole='';accountStatus='';accountPage=1;
           $('dialog').close(); await start();
         } finally { target.disabled=false; }
         break;
@@ -1556,11 +1580,6 @@ document.addEventListener('click', async e => {
     }
   } catch (err) { showError(err); }
 });
-function divisionDirectory(){
-  const list=state.divisions||[],active=list.filter(d=>!d.archived_at),archived=list.filter(d=>d.archived_at);
-  const group=(rows,isArchived)=>'<details class="division-directory" '+(!isArchived?'open':'')+'><summary>'+icon('folder')+'<strong>'+(isArchived?'Archived divisions':'Active divisions')+'</strong><span class="count">'+rows.length+'</span></summary>'+(rows.length?'<div class="table-wrap"><table><thead><tr><th>Division</th><th>Name</th><th>Actions</th></tr></thead><tbody>'+rows.map(d=>'<tr><td><strong>'+esc(d.code)+'</strong></td><td>'+esc(d.name)+'</td><td><div class="division-actions" data-menu-label="'+esc(d.code)+' division actions">'+(isArchived?'<button class="btn" data-division-action="restore" data-division-code="'+esc(d.code)+'">'+icon('refresh')+'Restore division</button><button class="btn danger" data-division-action="purge" data-division-code="'+esc(d.code)+'">'+icon('trash')+'Delete permanently</button>':'<button class="btn danger" data-division-action="archive" data-division-code="'+esc(d.code)+'" '+(d.code===state.user.department?'disabled':'')+'>'+icon('trash')+'Archive division</button>')+'</div></td></tr>').join('')+'</tbody></table></div>':'<p class="muted">No archived divisions.</p>')+'</details>';
-  return group(active,false)+group(archived,true);
-}
 function divisionLifecycle(action,code){
   const division=state.divisions.find(d=>d.code===code);if(!division)return;
   const title={archive:'Archive division',restore:'Restore division',purge:'Permanently delete division'}[action];
