@@ -74,3 +74,14 @@
   uses the blue gradient plus button. Both stay directly visible in the heading.
 - Archive separates personnel and divisions, preserving their existing confirmations,
   access checks and document history. Scope directory styles to its own surface.
+
+## Approved New Document and scalable lists
+
+- New Document follows Guided Entry: title only, source import above the rightmost
+  selector, exact worksheet fields, and a review step. Preserve source values and
+  original files, grouped/private recipients, custom dropdown entries, and atomic
+  monthly Travel Order allocation. Do not introduce invented source columns.
+- Keep list rendering bounded (50 entries per page) and query hydration batched
+  within one request snapshot. Preserve full matching counts, selection, export,
+  chronological order and all access/acknowledgement checks across pages. Never
+  describe display pagination as deleting, dropping or sampling stored records.

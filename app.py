@@ -194,6 +194,10 @@ def init():
             code = row["department"].strip().upper()
             if code:
                 c.execute("INSERT OR IGNORE INTO departments(code,name,created) VALUES(?,?,?)", (code,DEPARTMENTS.get(code,code),now()))
+        c.executescript("""CREATE INDEX IF NOT EXISTS records_collection_deleted ON records(collection_id,deleted_at);
+            CREATE INDEX IF NOT EXISTS files_record ON files(record_id);
+            CREATE INDEX IF NOT EXISTS files_collection ON files(collection_id);
+            CREATE INDEX IF NOT EXISTS events_record ON events(record_id,id);""")
         finish_file_deletions(c)
 
 def administration_event(c, user, action, details):
@@ -597,25 +601,74 @@ def read_draft(token, user):
 def source_summary(info):
     return {key:info.get(key,"") for key in ("filename","type","sender","sent","sheet","row","attachment_count")}
 
+def attach_draft_source(c,user,rid,body):
+    token=body.get('source_token')
+    if not token:return
+    folder,metadata=read_draft(token,user)
+    index=int(body.get('source_row',0))
+    if index<0 or index>=len(metadata['candidates']):raise ValueError('Choose a source row.')
+    candidate=metadata['candidates'][index]
+    source={**metadata['info'],'source_reference':candidate.get('source_reference',''),
+        'sheet':candidate.get('sheet',''),'row':candidate.get('row',''),'attachment_count':len(metadata['attachments'])}
+    entries=[{'path':'original','name':source['filename'],'kind':'Source document'}]+metadata['attachments']
+    for entry in entries:
+        fid=uuid.uuid4().hex;shutil.copyfile(folder/entry['path'],FILES/fid)
+        c.execute('INSERT INTO files(id,record_id,name,path,kind,slot) VALUES(?,?,?,?,?,?)',
+            (fid,rid,entry['name'],fid,entry.get('kind','Email attachment'),1))
+    c.execute('INSERT INTO record_sources VALUES(?,?)',(rid,json.dumps(source)))
+    c.execute('INSERT INTO document_drafts VALUES(?,?,?)',(token,user['id'],rid))
+    event(c,rid,user,'Registered from '+source['filename'])
+
+def prepare_record_batch(c, deleted=None, collection=None):
+    """Request-local snapshot: constant query count, no cross-user or stale global cache."""
+    if not c.in_transaction:c.execute('BEGIN')
+    batch={'rows':{},'files':{},'sources':{},'versions':{},'users':{},'schemas':{},'departments':department_catalog(c)}
+    clause='';params=[]
+    if deleted is not None:clause=' WHERE r.deleted_at IS '+('NOT NULL' if deleted else 'NULL')
+    if collection is not None:clause+=(' AND ' if clause else ' WHERE ')+'r.collection_id=?';params.append(collection)
+    for row in c.execute('SELECT r.*,c.columns,c.mappings,c.name collection_name,c.register_key FROM records r JOIN collections c ON c.id=r.collection_id'+clause,params):
+        batch['rows'][row['id']]=dict(row)
+        if row['collection_id'] not in batch['schemas']:batch['schemas'][row['collection_id']]={key:json.loads(row[key]) for key in ('columns','mappings')}
+        batch['versions'].setdefault(row['collection_id'],[]).append((row['id'],row['version'],row['deleted_at']))
+    for row in c.execute('SELECT id,record_id,name,kind,slot FROM files WHERE record_id IS NOT NULL'):
+        if row['record_id'] in batch['rows']:batch['files'].setdefault(row['record_id'],[]).append(dict(row))
+    for row in c.execute('SELECT record_id,info FROM record_sources'):
+        if row['record_id'] in batch['rows']:batch['sources'][row['record_id']]=source_summary(json.loads(row['info']))
+    for row in c.execute('SELECT id,name,username,department,active,archived_at FROM users'):
+        batch['users'][row['id']]=dict(row)
+    for table in ('acknowledgements','department_acknowledgements','division_member_acknowledgements'):
+        batch[table]={}
+        for row in c.execute('SELECT a.*,u.name FROM '+table+' a JOIN users u ON u.id=a.user_id'):
+            key=(row['record_id'],row['routing_revision'],row['department'].upper()) if table=='department_acknowledgements' else (row['record_id'],row['routing_revision'],row['user_id'])
+            if table=='division_member_acknowledgements':key+=(row['department'].upper(),)
+            batch[table][key]={'at':row['at'],'name':row['name']}
+    c.record_batch=batch
+    return batch
+
 def get_record(c, rid):
-    row = c.execute("SELECT r.*,c.columns,c.mappings,c.name collection_name,c.register_key FROM records r JOIN collections c ON c.id=r.collection_id WHERE r.id=?", (rid,)).fetchone()
+    batch=getattr(c,"record_batch",None)
+    row = batch["rows"].get(rid) if batch else c.execute("SELECT r.*,c.columns,c.mappings,c.name collection_name,c.register_key FROM records r JOIN collections c ON c.id=r.collection_id WHERE r.id=?", (rid,)).fetchone()
     if not row:
         raise ValueError("Record not found.")
     result = dict(row)
     for key in ["cells", "columns", "mappings"]:
-        result[key] = json.loads(result[key])
-    record_files = [dict(f) for f in c.execute("SELECT id,name,kind,slot FROM files WHERE record_id=?", (rid,))]
+        result[key] = batch['schemas'][result['collection_id']][key] if batch and key!='cells' else json.loads(result[key])
+    record_files = batch["files"].get(rid,[]) if batch else [dict(f) for f in c.execute("SELECT id,name,kind,slot FROM files WHERE record_id=?", (rid,))]
     result["movs"] = {column:mov_entries(result["cells"].get(column, ""),
                         [f for f in record_files if f["kind"].upper().startswith("MOV") and f["slot"] == slot])
                       for slot,column in [(1,"MOV 1"),(2,"MOV 2")]}
     for column in result['columns']:
         if column not in result['movs'] and re.fullmatch(r'(movs?[12]?|repliedmovs|meansofverification[12]?)',norm(column)):
             result['movs'][column]=mov_entries(result['cells'].get(column,''),[])
-    source=c.execute("SELECT info FROM record_sources WHERE record_id=?",(rid,)).fetchone()
-    result["source"] = source_summary(json.loads(source["info"])) if source else None
-    result["departments"] = assigned_departments(result["cells"].get(result["mappings"].get("assigned"), ""), department_catalog(c))
-    staff = c.execute("SELECT id,name,username,department,active,archived_at FROM users WHERE id=?",
-                      (result["assigned_user_id"],)).fetchone()
+    if batch:
+        result['source']=batch['sources'].get(rid)
+        catalog=batch['departments'];staff=batch['users'].get(result['assigned_user_id'])
+    else:
+        source=c.execute("SELECT info FROM record_sources WHERE record_id=?",(rid,)).fetchone()
+        result['source']=source_summary(json.loads(source['info'])) if source else None
+        catalog=department_catalog(c)
+        staff=c.execute("SELECT id,name,username,department,active,archived_at FROM users WHERE id=?",(result['assigned_user_id'],)).fetchone()
+    result['departments']=assigned_departments(result['cells'].get(result['mappings'].get('assigned'),''),catalog)
     result["assigned_staff"] = dict(staff) if staff else None
     result["assignments"] = json.loads(result["assignments"]) if result["assignments"] is not None else [
         {"division":code,"user_ids":[result["assigned_user_id"]] if result["assigned_user_id"] is not None else []}
@@ -627,7 +680,7 @@ def get_record(c, rid):
     result["shared_divisions"] = [group["division"] for group in result["assignments"] if not group["user_ids"]]
     result["is_inter_division"] = len({group["division"] for group in result["assignments"]}) > 1
     result["assigned_personnel"] = [dict(member) for uid in result["assigned_user_ids"]
-        if (member := c.execute("SELECT id,name,username,department,active,archived_at FROM users WHERE id=?",(uid,)).fetchone())]
+        if (member := (batch["users"].get(uid) if batch else c.execute("SELECT id,name,username,department,active,archived_at FROM users WHERE id=?",(uid,)).fetchone()))]
 
     result['register_key'] = result.get('register_override') or result['register_key']
     template = definition(result['register_key'])
@@ -756,6 +809,18 @@ def require_department(c, code):
     return code
 
 def receipt_state(c, user, record):
+    batch=getattr(c,'record_batch',None)
+    if batch:
+        key=(record['id'],record['routing_revision']);uid=user['id'];department=user['department'].upper()
+        shared=department in record['shared_divisions']
+        personal=batch['division_member_acknowledgements'].get(key+(uid,department)) if shared else batch['acknowledgements'].get(key+(uid,))
+        ack=batch['department_acknowledgements'].get(key+(department,)) if shared else personal
+        eligible=may_edit(user) and (uid in record['assigned_user_ids'] or shared)
+        record.update(acknowledged_at=ack['at'] if ack else None,acknowledged_by=ack['name'] if ack else None,
+            personally_acknowledged_at=personal['at'] if personal else None,
+            can_acknowledge=bool(eligible and not record['deleted_at'] and not personal and (record['is_inter_division'] or not ack)),
+            is_new=bool(user['role']=='staff' and eligible and not record['deleted_at'] and not ack))
+        return record
     personal = c.execute("""SELECT a.at,u.name FROM acknowledgements a JOIN users u ON u.id=a.user_id
         WHERE a.record_id=? AND a.user_id=? AND a.routing_revision=?""",
         (record["id"],user["id"],record["routing_revision"])).fetchone()
@@ -894,6 +959,7 @@ class StaleSelectionError(ValueError):
 def batch_records(c, user, items, deleted):
     if not isinstance(items, list) or not 1 <= len(items) <= 10000:
         raise ValueError("Select between 1 and 10,000 documents.")
+    if len(items)>100:prepare_record_batch(c)
     records, seen = [], set()
     for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str) or item["id"] in seen:
@@ -908,6 +974,8 @@ def batch_records(c, user, items, deleted):
     return records
 
 def collection_revision(c, cid):
+    batch=getattr(c,"record_batch",None)
+    if batch:return hashlib.sha256(json.dumps(sorted(batch["versions"].get(cid,[]))).encode()).hexdigest()
     versions = [(row["id"], row["version"], row["deleted_at"]) for row in c.execute(
         "SELECT id,version,deleted_at FROM records WHERE collection_id=? ORDER BY id", (cid,))]
     return hashlib.sha256(json.dumps(versions).encode()).hexdigest()
@@ -1006,6 +1074,7 @@ def render_office_pdf(docx_bytes, extension):
 def selected_records(c, user, ids, limit=100):
     if not isinstance(ids, list) or not ids or len(ids) > limit:
         raise ValueError(f"Select between 1 and {limit} documents.")
+    if len(ids)>100:prepare_record_batch(c)
     records = []
     for rid in dict.fromkeys(str(value) for value in ids):
         record = get_record(c, rid)
@@ -1278,16 +1347,19 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/register-catalog':
                 self.respond(200, CATALOG)
             elif path == "/api/collections":
+                batch=prepare_record_batch(c);counts={}
+                for rid,row in batch['rows'].items():
+                    if row['deleted_at'] is None and (can_oversee(user) or department_access(user,get_record(c,rid))):
+                        counts[row['collection_id']]=counts.get(row['collection_id'],0)+1
                 collections = []
                 for row in c.execute("SELECT * FROM collections ORDER BY created ASC"):
                     item = dict(row)
                     item["columns"] = json.loads(item["columns"])
                     item["mappings"] = json.loads(item["mappings"])
-                    visible = [r for r in (get_record(c,entry["id"]) for entry in c.execute("SELECT id FROM records WHERE collection_id=? AND deleted_at IS NULL", (item["id"],))) if department_access(user,r)]
-                    item["count"] = len(visible)
+                    item['count']=counts.get(item['id'],0)
                     if role_editor(user):
                         item["revision"] = collection_revision(c, item["id"])
-                    if can_oversee(user) or visible:
+                    if can_oversee(user) or item["count"]:
                         collections.append(item)
                 self.respond(200, collections)
             elif path == "/api/register":
@@ -1295,12 +1367,18 @@ class Handler(BaseHTTPRequestHandler):
                 if deleted and not role_editor(user):
                     self.respond(403, {"error": "ORD access required."})
                     return
+                prepare_record_batch(c,deleted=deleted)
                 clause = "IS NOT NULL" if deleted else "IS NULL"
                 records = [get_record(c, row["id"]) for row in c.execute(
                     "SELECT id FROM records WHERE deleted_at " + clause + " ORDER BY rowid DESC")]
-                self.respond(200, [receipt_state(c,user,r) for r in sorted(records,key=lambda r:(r['sort_date'],r['created'],r['id'])) if department_access(user, r)])
+                visible=[receipt_state(c,user,r) for r in sorted(records,key=lambda r:(r['sort_date'],r['created'],r['id'])) if department_access(user,r)]
+                if query.get('compact',['0'])[0]=='1':
+                    for r in visible:
+                        for key in ('columns','mappings','collection_name','comment_text','pending_assignments'):r.pop(key,None)
+                self.respond(200,visible)
             elif path == "/api/records":
                 cid = query.get("collection", [""])[0]
+                prepare_record_batch(c,deleted=False,collection=cid)
                 records = [get_record(c, row["id"]) for row in c.execute("SELECT id FROM records WHERE collection_id=? AND deleted_at IS NULL ORDER BY rowid", (cid,))]
                 self.respond(200, [receipt_state(c,user,r) for r in sorted(records,key=lambda r:(r['sort_date'],r['created'],r['id'])) if department_access(user, r)])
             elif path.startswith("/api/record/"):
@@ -1362,6 +1440,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(200, content, "application/pdf", "NCSC-Routing-Slips.pdf", inline=True)
             elif path == "/api/export":
                 cid = query.get("collection", [""])[0]
+                prepare_record_batch(c,deleted=False,collection=cid)
                 ids = [row["id"] for row in c.execute("SELECT id FROM records WHERE collection_id=? AND deleted_at IS NULL ORDER BY rowid", (cid,))]
                 records = [get_record(c, rid) for rid in ids]
                 records = [r for r in records if department_access(user, r)]
@@ -1725,6 +1804,14 @@ class Handler(BaseHTTPRequestHandler):
                     self.respond(403, {"error": "ORD access required."})
                     return
                 if body.get('register_key'):
+                    token=body.get('source_token')
+                    if token:
+                        if c.execute('SELECT 1 FROM purged_drafts WHERE token=?',(token,)).fetchone():raise ValueError('Import this source again before registering.')
+                        read_draft(token,user)
+                        previous=c.execute('SELECT record_id FROM document_drafts WHERE token=? AND owner=?',(token,user['id'])).fetchone()
+                        if previous:
+                            record=get_record(c,previous['record_id'])
+                            self.respond(200,{'id':record['id'],'collection':record['collection_id']});return
                     item=definition(body['register_key'])
                     if not item:raise ValueError('Choose a valid worksheet.')
                     direction=direction_for(item['key'],body.get('internal_direction'))
@@ -1757,6 +1844,17 @@ class Handler(BaseHTTPRequestHandler):
                             (cid,item['name'],json.dumps(columns),json.dumps(mapping),now(),item['key']))
                     rid=uuid.uuid4().hex
                     c.execute('INSERT INTO records(id,collection_id,cells,version,created,internal_direction) VALUES(?,?,?,?,?,?)',(rid,cid,json.dumps(cells),1,now(),direction))
+                    assigned=cells.get(mapping.get('assigned'),'')
+                    groups=validated_assignments(c,body,assigned)
+                    if 'assignments' in body:
+                        if groups and not mapping.get('assigned'):raise ValueError('This worksheet has no recipient field.')
+                        if mapping.get('assigned'):cells[mapping['assigned']]=' / '.join(g['division'] for g in groups)
+                    comment=body.get('comment_text','')
+                    if not isinstance(comment,str) or len(comment)>20000 or (comment and canonical_status(cells.get(mapping.get('status'),''))!='For Comment'):
+                        raise ValueError('Comments require For Comment status and up to 20,000 characters.')
+                    c.execute('UPDATE records SET cells=?,assignments=?,assigned_user_id=?,comment_text=? WHERE id=?',
+                        (json.dumps(cells),json.dumps(groups),legacy_assignee(groups),comment,rid))
+                    attach_draft_source(c,user,rid,body)
                     event(c,rid,user,'Document Registered')
                     self.respond(200,{'id':rid,'collection':cid})
                     return

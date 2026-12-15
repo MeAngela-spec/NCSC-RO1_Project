@@ -161,6 +161,7 @@ function modal(title, subtitle, content, footer = '', size = 'medium') {
 }
 function showError(error) {
   const el = $('modalError');
+  if(!$('dialog').open&&$('newError')){$('newError').hidden=false;$('newError').textContent=error.message;return;}
   if(!$('dialog').open&&$('recordError')){$('recordError').hidden=false;$('recordError').textContent=error.message;return;}
   if (el && $('dialog').open) {
     el.hidden = false;
@@ -170,8 +171,10 @@ function showError(error) {
 async function loadData() {
   clearEvidenceCache();
   const [collections,rows,departmentList,directory,deleted,catalog] = await Promise.all([
-    api('/api/collections'), api('/api/register'), api('/api/departments'), api('/api/directory'),
-    editor() ? api('/api/register?deleted=1') : Promise.resolve([]), api('/api/register-catalog')]);
+    api('/api/collections'), api('/api/register?compact=1'), api('/api/departments'), api('/api/directory'),
+    editor() ? api('/api/register?deleted=1&compact=1') : Promise.resolve([]), api('/api/register-catalog')]);
+  const byCollection=new Map(collections.map(c=>[c.id,c]));
+  for(const r of [...rows,...deleted]){const c=byCollection.get(r.collection_id);if(c){r.columns=c.columns;r.mappings=c.mappings;r.collection_name=c.name;}}
   Object.assign(state,{collections,rows,departments:departmentList,directory,deleted,catalog});
   for (const [selection, rows] of [[state.selected,state.rows],[state.deletedSelected,state.deleted]]) {
     const available=new Set(rows.map(r=>r.id));
@@ -284,6 +287,7 @@ function workspaceRoute() {
 }
 function navigateWorkspace(changes) {
   if(state.page==='record'){if(state.dirty&&!window.confirm('Discard unsaved changes to this document?'))return;state.dirty=false;Object.assign(state,state.recordReturn||{page:'documents'});}
+  if(state.page==='new'){if(state.dirty&&!window.confirm('Discard unsaved changes to this document?'))return;state.dirty=false;Object.assign(state,state.newReturn||{page:'dashboard'});}
   const current=workspaceRoute(), next={...current,...changes};
   if (['page','department','inboxScope','collection','registerKind','registerKey','internalDirection'].some(key=>current[key]!==next[key])) {
     state.navigation.push(current);
@@ -292,6 +296,7 @@ function navigateWorkspace(changes) {
   Object.assign(state,next);render();
 }
 function backWorkspace() {
+  if(state.page==='new')return closeNewDocument();
   if(state.page==='record')return closeRecord();
   Object.assign(state,state.navigation.pop()||{page:'dashboard',department:'',inboxScope:'all',collection:'',query:'',status:''});
   render();
@@ -331,7 +336,7 @@ function render() {
     document.querySelector('.app-header').insertAdjacentHTML('afterbegin','<div class="registry-agency"><img src="/assets/ncsc-official-logo.webp" alt="Official NCSC seal"><div><strong>National Commission of Senior Citizens</strong><span>Regional Office I</span></div></div><div class="registry-system">NCSC Regional Office I<strong>Document Routing &amp; Tracking System</strong></div>');
   }
   document.body.toggleAttribute('data-record-page',state.page==='record');
-  if(state.page==='record')renderRecord(state.recordTab||'details');else if(state.page==='dashboard')renderDashboard();else if(state.page==='imports')renderImports();else if(state.page==='accounts')renderAccounts();else renderDocuments();
+  if(state.page==='new')renderNewDocument();else if(state.page==='record')renderRecord(state.recordTab||'details');else if(state.page==='dashboard')renderDashboard();else if(state.page==='imports')renderImports();else if(state.page==='accounts')renderAccounts();else renderDocuments();
   document.querySelector('.sidebar-navigation').scrollTop=sidebarScroll;
 }
 function pageHeading(title, subtitle, actionsMarkup = '') {
@@ -422,8 +427,9 @@ function shownColumns() {
   const collection = state.collections.find(c => c.id === state.collection);
   if (collection) return ['No.',...collection.columns.filter(c=>!isRowNumber(c))];
   const rows = (state.page === 'deleted' ? state.deleted : state.rows).filter(inRegister);
-  if(template)return ['No.',...[...new Set((rows.length?rows.flatMap(r=>r.columns):template.columns).filter(c=>!isRowNumber(c)))]];
-  return ['No.',...standard,...[...new Set(rows.flatMap(r=>r.columns).filter(c=>!standard.includes(c) && !isRowNumber(c)))].sort((a,b)=>a.localeCompare(b))];
+  const schemas=[...new Map(rows.map(r=>[r.collection_id,r.columns])).values()].flat();
+  if(template)return ['No.',...[...new Set((rows.length?schemas:template.columns).filter(c=>!isRowNumber(c)))]];
+  return ['No.',...standard,...[...new Set(schemas.filter(c=>!standard.includes(c) && !isRowNumber(c)))].sort((a,b)=>a.localeCompare(b))];
 }
 function renderDocuments() {
   const deleted = state.page === 'deleted';
@@ -451,7 +457,7 @@ function renderDocuments() {
   if($('divisionWorksheetFilter'))$('divisionWorksheetFilter').onchange=e=>navigateWorkspace({registerKey:e.target.value,internalDirection:'',collection:'',sortColumn:''});
   if ($('search')) {
     drawRows();
-    $('search').oninput = e => { state.query = e.target.value; drawRows(); };
+    $('search').oninput = e => { state.query = e.target.value; clearTimeout(state.searchTimer);state.searchTimer=setTimeout(()=>{if($('matrix'))drawRows();},120); };
     $('collectionFilter').onchange = e => { state.collection = e.target.value; renderDocuments(); };
     $('statusFilter').onchange = e => { state.status = e.target.value; renderDocuments(); };
   }
@@ -466,12 +472,21 @@ function toggleSelected(id) {
   drawRows();
   document.querySelector('[data-select-row="'+id+'"]')?.focus();
 }
+let matrixPage=1,matrixPageKey='',sourcePage=1;const listPageSize=50;
+function listPager(page,total,action){
+ const pages=Math.max(1,Math.ceil(total/listPageSize));
+ return '<div class="list-pager" role="navigation" aria-label="List pages"><span>'+ (total?((page-1)*listPageSize+1)+'–'+Math.min(page*listPageSize,total)+' of '+total:'0 results')+'</span><button class="btn" data-action="'+action+'" data-list-page="'+(page-1)+'" '+(page<=1?'disabled':'')+'>Previous</button><span>Page '+page+' of '+pages+'</span><button class="btn" data-action="'+action+'" data-list-page="'+(page+1)+'" '+(page>=pages?'disabled':'')+'>Next</button></div>';
+}
 function drawRows() {
   const columns = shownColumns();
   const fields = columns.filter(c=>c!=='No.');
   const list = filteredRows();
   const travel=state.catalog.find(t=>t.key===state.registerKey)?.travel;
   if(travel)list.sort((a,b)=>(a.travel_month||'9999').localeCompare(b.travel_month||'9999')||(state.sortColumn?compareDates(a,b):subjectOf(a).localeCompare(subjectOf(b),undefined,{numeric:true})));
+  const pageKey=JSON.stringify([state.page,state.registerKey,state.registerKind,state.internalDirection,state.department,state.inboxScope,state.query,state.collection,state.status,state.year,state.date,state.sortColumn]);
+  if(pageKey!==matrixPageKey){matrixPage=1;matrixPageKey=pageKey;}
+  matrixPage=Math.min(Math.max(1,matrixPage),Math.max(1,Math.ceil(list.length/listPageSize)));
+  const offset=(matrixPage-1)*listPageSize,pageRows=list.slice(offset,offset+listPageSize);
   let previousMonth=null;
   const deleted = state.page === 'deleted';
   const picking = isSelecting(), selection=documentSelection();
@@ -482,7 +497,7 @@ function drawRows() {
   $('matrix').setAttribute('role',picking?'grid':'table');
   if (picking) $('matrix').setAttribute('aria-multiselectable','true'); else $('matrix').removeAttribute('aria-multiselectable');
   $('matrixHead').innerHTML = '<tr><th class="row-number-cell" scope="col">No.</th>'+fields.map(c=>'<th scope="col">'+(/date|deadline|hard copy routed/i.test(c)?'<button type="button" class="date-sort" data-sort-date="'+esc(c)+'" aria-label="Sort '+esc(c)+' oldest first">'+esc(c)+' ↑</button>':esc(c))+'</th>').join('')+'<th class="action-cell" scope="col">'+(picking?'Selection':'Action')+'</th></tr>';
-  $('rows').innerHTML = list.map((r,index) => {
+  $('rows').innerHTML = pageRows.map((r,localIndex) => {const index=offset+localIndex;
     const month=r.travel_month||'Unspecified month';
     const heading=travel&&month!==previousMonth?'<tr class="month-separator"><th scope="rowgroup" colspan="'+(fields.length+2)+'">'+esc(/^20\d{2}-\d{2}$/.test(month)?new Date(month+'-01T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'}):month)+'</th></tr>':'';
     previousMonth=month;
@@ -494,10 +509,11 @@ function drawRows() {
     '<td class="action-cell">'+(picking?'<span class="row-prompt">'+(selection.has(r.id)?'Selected':'Click row to select')+'</span>':deleted?'<div class="row-actions"><button class="btn edit-button" data-restore="'+r.id+'">Restore</button>'+(state.user.role==='admin'?'<button class="btn danger" data-purge-record="'+r.id+'" title="Delete permanently">Delete</button>':'')+'</div>':
       '<div class="row-actions"><button class="btn view-button" data-record="'+r.id+'" aria-label="View '+esc(refOf(r))+'">View</button>'+(state.user.role!=='viewer'?'<button class="btn edit-button" data-edit-record="'+r.id+'" aria-label="Edit '+esc(refOf(r))+'">Edit</button>':'')+'</div>')+'</td></tr>';}).join('') ||
     '<tr><td colspan="'+(fields.length+2)+'"><div class="empty"><h2>No matching documents</h2><p>Try another search or clear the filters.</p></div></td></tr>';
+  let pager=$('matrixPager');if(!pager){pager=document.createElement('div');pager.id='matrixPager';$('matrix').closest('.table-wrap').after(pager);}pager.innerHTML=listPager(matrixPage,list.length,'matrixpage');
   $('rowCount').textContent = list.length+' document'+(list.length===1?'':'s')+' · '+columns.length+' columns';
   if (deleted) { drawDeletedSelection(); return; }
   const selected = selectedRows();
-  $('selectionBar').innerHTML = (picking?'<div class="selection-instructions"><span>Click a row to select. Use Enter or Space with the keyboard. Select all applies to the current filters.</span>'+button('Select all shown','selectshown','link')+'</div>':'')+
+  $('selectionBar').innerHTML = (picking?'<div class="selection-instructions"><span>Click a row to select. Use Enter or Space with the keyboard. Select all includes every matching document across pages.</span>'+button('Select all matching','selectshown','link')+'</div>':'')+
     (selected.length?'<div class="print-tray"><div class="tray-summary"><strong>'+selected.length+' document'+(selected.length===1?'':'s')+' selected</strong><span>Each selected document prints as one row on a shared NCSC sheet.</span></div>'+
       '<div class="tray-documents">'+selected.slice(0,3).map(r=>'<span class="document-chip" title="'+esc(subjectOf(r))+'"><span>'+esc(refOf(r))+'</span><button type="button" data-remove-selected="'+r.id+'" aria-label="Remove '+esc(subjectOf(r))+' from selection">'+icon('close')+'</button></span>').join('')+(selected.length>3?'<small>+'+(selected.length-3)+' more</small>':'')+'</div>'+
       '<div class="tools">'+button('Print selected rows','printselected','primary','print')+button('Export selected','exportselected','','download')+(editor()?button('Set register / direction','classifyrecords','','folder'):'')+(editor()?button('Delete selected','deleteselected','danger','trash'):'')+button('Clear selection','clearselection','link')+'</div></div>':
@@ -510,6 +526,8 @@ document.addEventListener('keydown', e => {
 
 function renderImports() {
   const collections=state.collections.filter(c=>c.count>0);
+  sourcePage=Math.min(Math.max(1,sourcePage),Math.max(1,Math.ceil(collections.length/listPageSize)));
+  const sourceRows=collections.slice((sourcePage-1)*listPageSize,sourcePage*listPageSize);
   const available=new Set(collections.map(c=>c.id));
   for (const id of state.importSelected) if (!available.has(id)) state.importSelected.delete(id);
   $('content').innerHTML = pageHeading('Imported Files', 'Manage the worksheets and tables added to the register.',
@@ -517,10 +535,10 @@ function renderImports() {
     (collections.length ? '<div class="card-head"><div><h2>Source worksheets</h2><small>Delete a worksheet to move its active documents to Deleted Documents. Source files and history are retained.</small></div>'+button(state.importSelecting?'Done selecting':'Select files','selectimports',state.importSelecting?'primary':'','file')+'</div>'+
       (state.importSelecting?'<div class="selection-instructions"><span>Click a source card to select it.</span>'+button('Select all','selectallimports','link')+'</div>':'')+
       (state.importSelected.size?'<div class="print-tray"><div class="tray-summary"><strong>'+state.importSelected.size+' source(s) selected</strong><span>'+collections.filter(c=>state.importSelected.has(c.id)).reduce((sum,c)=>sum+c.count,0)+' active documents</span></div><div class="tools">'+button('Delete selected','deleteimports','danger','trash')+button('Clear selection','clearimports','link')+'</div></div>':'')+
-      '<div class="source-list"'+(state.importSelecting?' role="group" aria-label="Select imported sources"':'')+'>'+collections.map(c => '<div class="source-card '+(state.importSelected.has(c.id)?'selected-source':'')+'"'+(state.importSelecting?' data-select-import="'+c.id+'" tabindex="0" role="button" aria-pressed="'+state.importSelected.has(c.id)+'"':'')+'><div><strong>' + esc(c.name) +
+      '<div class="source-list"'+(state.importSelecting?' role="group" aria-label="Select imported sources"':'')+'>'+sourceRows.map(c => '<div class="source-card '+(state.importSelected.has(c.id)?'selected-source':'')+'"'+(state.importSelecting?' data-select-import="'+c.id+'" tabindex="0" role="button" aria-pressed="'+state.importSelected.has(c.id)+'"':'')+'><div><strong>' + esc(c.name) +
       '</strong><p>' + c.count + ' records · ' + c.columns.length + ' columns · Imported ' + esc(formatDate(c.created)) +
       '</p></div><div class="tools">'+(state.importSelecting?'<span class="row-prompt">'+(state.importSelected.has(c.id)?'Selected':'Click to select')+'</span>':'<button class="btn view-button" data-source="' + c.id + '">View records</button><button class="btn" data-map="' +
-      c.id + '">Worksheet settings</button><button class="btn danger" data-delete-import="'+c.id+'">Delete</button>')+'</div></div>').join('')+'</div>' : '<div class="empty"><h2>No active imported sources</h2><p>Import a file to begin. Deleted Documents and their source files remain available in Settings.</p>'+button('Import file','import','primary','upload')+'</div>') + '</section>';
+      c.id + '">Worksheet settings</button><button class="btn danger" data-delete-import="'+c.id+'">Delete</button>')+'</div></div>').join('')+'</div>'+listPager(sourcePage,collections.length,'sourcepage') : '<div class="empty"><h2>No active imported sources</h2><p>Import a file to begin. Deleted Documents and their source files remain available in Settings.</p>'+button('Import file','import','primary','upload')+'</div>') + '</section>';
 }
 function toggleImport(id) {
   if (state.importSelected.has(id)) state.importSelected.delete(id); else state.importSelected.add(id);
@@ -543,7 +561,7 @@ function deleteImportedSources(ids=[...state.importSelected]) {
 
 function drawDeletedSelection() {
   const selected=state.deleted.filter(r=>state.deletedSelected.has(r.id));
-  $('selectionBar').innerHTML=(state.deletedSelecting?'<div class="selection-instructions"><span>Click rows to select. Select all applies to the current filters.</span>'+button('Select all shown','selectshown','link')+'</div>':'')+
+  $('selectionBar').innerHTML=(state.deletedSelecting?'<div class="selection-instructions"><span>Click rows to select. Select all includes every matching document across pages.</span>'+button('Select all matching','selectshown','link')+'</div>':'')+
     (selected.length?'<div class="print-tray"><div class="tray-summary"><strong>'+selected.length+' document(s) selected</strong><span>Restore with files and history, or permanently delete with administrator access.</span></div><div class="tools">'+button('Restore selected','restoreselected','primary','refresh')+(state.user.role==='admin'?button('Delete permanently','purgeselected','danger','trash'):'')+button('Clear selection','clearselection','link')+'</div></div>':'<p class="selection-hint">Use Select documents to restore or permanently delete multiple rows.</p>');
 }
 function deletedBatchDialog(purge=false) {
@@ -785,7 +803,7 @@ function changeRecipients(removeIndex=null) {
   if(removeIndex===null&&groups.some(g=>!g.division)){toast('Choose the division in the empty row first.');return;}
   const next=groups.map(g=>({division:g.division,user_ids:[...g.user_ids]}));
   if(removeIndex===null)next.push({division:'',user_ids:[]});else next.splice(removeIndex,1);
-  if(isNew){draft.assignments=next;renderNewDocument();}else{state.draftAssignments=next;renderRecord();}
+  if(isNew){draft.assignments=next;draft.recipientEdited=true;renderNewDocument();}else{state.draftAssignments=next;renderRecord();}
   state.dirty=true;
 }
 function fieldControl(column, value, index, record, writable) {
@@ -825,6 +843,7 @@ function fieldControl(column, value, index, record, writable) {
 function formCell(form, index) {
   const name = 'cell'+index;
   const input = form.elements[name];
+  if(input.multiple){const choices=[...input.selectedOptions].map(o=>o.value);return choices.filter(v=>v!=='__custom__').concat(choices.includes('__custom__')?[form.elements[name+'Custom'].value]:[]).filter(Boolean).join('; ');}
   if (input.value !== '__custom__') return input.value;
   const preset = form.elements[name+'Preset'];
   if (preset && preset.value !== '__manual__') return preset.value;
@@ -838,6 +857,7 @@ document.addEventListener('change', e => {
     syncRecipientValue(e.target.closest('[data-assignment-editor]'));syncDivisionOptions(e.target.closest('[data-assignment-editor]'));return;
   }
   if(e.target.hasAttribute('data-recipient-users')) {syncRecipientValue(e.target.closest('[data-assignment-editor]'));return;}
+  if(e.target.dataset.newMultiple){const custom=form.elements[e.target.name+'Custom'],active=[...e.target.selectedOptions].some(o=>o.value==='__custom__');custom.hidden=!active;custom.required=active;}
   if (e.target.dataset.actionSelect || e.target.dataset.actionPreset) {
     const name = e.target.dataset.actionSelect || e.target.dataset.actionPreset;
     const active = form.elements[name].value === '__custom__';
@@ -964,27 +984,76 @@ function renderRecord(tab = 'details') {
   };
 }
 /* Optional local source import, reviewed before registration. */
-async function newDocument() {
-  [state.departments,state.directory]=await Promise.all([api('/api/departments'),api('/api/directory')]);
-  if(!state.registerKey){
-    modal('New document','Choose the worksheet for this document.','<div class="stack"><label>Register<select id="newRegisterKey">'+['internal','external'].map(kind=>'<optgroup label="'+(kind==='internal'?'Internal':'External')+'">'+state.catalog.filter(t=>t.kind===kind).map(t=>'<option value="'+esc(t.key)+'">'+esc(t.name)+'</option>').join('')+'</optgroup>').join('')+'</select></label></div>',button('Cancel','close')+button('Continue','chooseregister','primary'));
-    return;
-  }
-  const template=state.catalog.find(t=>t.key===state.registerKey);
-  const collection=state.collections.find(c=>c.id===state.collection&&c.register_key===template.key)||state.collections.find(c=>c.register_key===template.key);
-  state.dirty=false;
-  const columns=template.columns;
-  const mappings=Object.fromEntries(Object.entries({hard:columns.find(c=>['datereceived','hardcopyrouted'].includes(normalize(c))),subject:columns.find(c=>normalize(c)==='subject'),reference:columns.find(c=>normalize(c)==='referenceno'),assigned:columns.find(c=>['assignedto','forwardedto'].includes(normalize(c))),action:columns.find(c=>normalize(c)==='requestedactions'),status:columns.find(c=>normalize(c)==='status')}).filter(([,v])=>v));
-  state.newDraft={collection,register_key:template.key,direction:['incoming','outgoing'].includes(state.internalDirection)?state.internalDirection:'',template,mappings,baseColumns:[...columns],columns:[...columns],cells:{},assigned_user_id:null,assignments:[],source:null,sourceRow:0,auto:{}};
-  renderNewDocument();
+async function newDocument(){
+ [state.departments,state.directory]=await Promise.all([api('/api/departments'),api('/api/directory')]);
+ state.newReturn=workspaceRoute();state.dirty=false;state.newDrafts={};state.newStep=state.registerKey?'details':'choose';
+ setNewWorksheet(state.registerKey||state.catalog[0].key,false);state.page='new';render();
 }
-function captureNewDocument() {
-  const draft=state.newDraft, form=$('newForm');
-  if (!draft || !form) return;
-  draft.columns.forEach((column,index)=>{ if (form.elements['cell'+index]) draft.cells[column]=formCell(form,index); });
-  if(form.elements.internalDirection)draft.direction=form.elements.internalDirection.value;
-  draft.assignments=readRecipients(form,true);
-  draft.comment_text=form.elements.commentText?.value||'';
+function setNewWorksheet(key,capture=true){
+ if(capture)captureNewDocument();
+ const item=state.catalog.find(t=>t.key===key);if(!item)throw Error('Choose a worksheet.');
+ if(state.newDraft)state.newDrafts[state.newDraft.register_key]=state.newDraft;
+ state.newDraft=state.newDrafts[key]||{register_key:key,template:item,columns:[...item.columns],baseColumns:[...item.columns],mappings:newMappings(item.columns),cells:{},assignments:[],direction:key==='internal-1'&&['incoming','outgoing'].includes(state.internalDirection)?state.internalDirection:'',month:new Date().getFullYear()+'-'+String(new Date().getMonth()+1).padStart(2,'0'),source:null,auto:{},sourceRow:0};
+}
+function newMappings(columns){return Object.fromEntries(Object.entries({hard:columns.find(c=>['datereceived','hardcopyrouted'].includes(normalize(c))),subject:columns.find(c=>normalize(c)==='subject'),reference:columns.find(c=>['referenceno','refno'].includes(normalize(c))),assigned:columns.find(c=>['assignedto','forwardedto'].includes(normalize(c))),action:columns.find(c=>normalize(c)==='requestedactions'),status:columns.find(c=>normalize(c)==='status')}).filter(([,v])=>v));}
+function captureNewDocument(){
+ const draft=state.newDraft,form=$('newForm');if(!draft||!form)return;
+ draft.columns.forEach((c,i)=>{if(form.elements['cell'+i])draft.cells[c]=formCell(form,i);});
+ if(form.elements.internalDirection)draft.direction=form.elements.internalDirection.value;
+ if(form.elements.travelMonth)draft.month=form.elements.travelMonth.value;
+ if(form.querySelector('[data-assignment-editor]')){const groups=readRecipients(form,true);if(!draft.recipientEdited)draft.cells[draft.mappings.assigned]=draft.originalAssigned??draft.cells[draft.mappings.assigned]??'';draft.assignments=groups;}
+ draft.comment_text=form.elements.commentText?form.elements.commentText.value:draft.comment_text||'';
+}
+function choiceField(name,label,value,choices,multiple=false){
+ const selected=multiple?String(value||'').split(/\s*;\s*/).filter(Boolean):[value];
+ const options=[...new Set(choices.filter(Boolean).concat(multiple?selected.filter(v=>choices.includes(v)):[]))];
+ const custom=selected.filter(v=>v&&!options.includes(v));
+ return '<select name="'+name+'" '+(multiple?'multiple data-new-multiple="'+name+'"':'data-custom-select="'+name+'"')+' aria-label="'+esc(label)+'">'+(!multiple?'<option value="">Choose '+esc(label.toLowerCase())+'</option>':'')+options.map(v=>'<option value="'+esc(v)+'" '+(selected.includes(v)?'selected':'')+'>'+esc(v)+'</option>').join('')+'<option value="__custom__" '+(custom.length?'selected':'')+'>Other / Specify</option></select><input name="'+name+'Custom" aria-label="Specify '+esc(label)+'" placeholder="Specify '+esc(label.toLowerCase())+'" value="'+esc(custom.join('; '))+'" '+(custom.length?'required':'hidden')+'>';
+}
+function newFieldControl(column,index){
+ const draft=state.newDraft,value=draft.cells[column]||'',name='cell'+index,key=normalize(column);
+ if(isRowNumber(column))return '<input name="'+name+'" value="'+esc(value)+'" readonly placeholder="Automatic">';
+ if(column===draft.mappings.assigned)return recipientEditor(name,value,{assignments:draft.assignments!==undefined?draft.assignments:recordAssignments({},value)})+(value&&!draft.recipientEdited?'<small>Source entry: '+esc(value)+'. Choose recipients above to replace it.</small>':'');
+ if(column===draft.mappings.action)return choiceField(name,'Requested actions',value,actions.map((v,i)=>(i+1)+' - '+v));
+ if(column===draft.mappings.status)return choiceField(name,'Status',value,statuses);
+ if(key.startsWith('actiontaken'))return choiceField(name,column,value,actionTakenOptions);
+ if(key==='from'||key==='type'||key==='staff'){
+  const existing=state.rows.filter(r=>r.register_key===draft.register_key).map(r=>r.cells[column]).filter(Boolean);
+  const defaults=key==='from'?state.departments.flatMap(d=>[d.code,d.name]):key==='staff'?state.directory.map(p=>p.name):['Memorandum','Office Order','Letter','Travel Order'];
+  return choiceField(name,column,value,[...defaults,...existing],key==='staff');
+ }
+ if((key.includes('date')||key==='deadline'||key==='hardcopyrouted')&&(!value||/^\d{4}-\d{2}-\d{2}$/.test(value)))return '<input name="'+name+'" aria-label="'+esc(column)+'" type="date" value="'+esc(value)+'">';
+ return '<textarea name="'+name+'" rows="'+(column===draft.mappings.subject?'2':'1')+'" '+(column===draft.mappings.subject&&!draft.template.travel?'required':'')+' class="'+(column===draft.mappings.subject?'subject-text':'')+'" placeholder="'+(column===draft.mappings.subject&&draft.template.travel?'Generated on registration when blank':'')+'">'+esc(value)+'</textarea>'+(column===draft.mappings.subject&&draft.template.travel?'<small>Monthly sequence resets automatically. Final number is assigned on registration.</small>':'');
+}
+function closeNewDocument(){if(state.dirty&&!window.confirm('Discard unsaved changes to this document?'))return;state.dirty=false;Object.assign(state,state.newReturn||{page:'dashboard'});state.newDraft=null;render();}
+function renderNewDocument(){
+ const d=state.newDraft,step=state.newStep||'details',item=d.template;
+ if(d.originalAssigned===undefined)d.originalAssigned=d.cells[d.mappings.assigned]||'';
+ const routing=c=>c===d.mappings.action||c===d.mappings.assigned||c===d.mappings.status||['datereleased','type'].includes(normalize(c));
+ const field=c=>'<div class="guided-field" data-source-field="'+esc(c)+'" data-field-kind="'+fieldKind(c,d.mappings)+'"><label for="newCell'+d.columns.indexOf(c)+'">'+esc(c)+'</label><div>'+newFieldControl(c,d.columns.indexOf(c))+'</div></div>';
+ const controls='<div class="guided-selectors"><label>Register<select id="guidedKind">'+opts(['internal','external'].map(k=>[k,k==='internal'?'Internal':'External']),item.kind)+'</select></label><label>Worksheet<select id="guidedWorksheet">'+opts(state.catalog.filter(t=>t.kind===item.kind).map(t=>[t.key,t.name]),d.register_key)+'</select></label>'+(item.travel?'<label>Month<input name="travelMonth" type="month" value="'+esc(d.month)+'" required></label>':d.register_key==='internal-1'?'<label>Direction<select name="internalDirection" required>'+opts([['','Choose direction'],['incoming','Incoming'],['outgoing','Outgoing']],d.direction)+'</select></label>':'')+'</div>';
+ const source=d.source;
+ const sourcePanel='<div class="guided-source file-drop"><input id="newSourceFile" type="file" aria-label="Import email or document source" hidden><small>Or drop a source file here · Up to 25 MB</small>'+(source?'<div><strong>'+esc(source.info.filename)+'</strong>'+button('Remove source','removesource','link')+'</div>'+source.warnings.map(w=>'<p class="notice">'+esc(w)+'</p>').join('')+(source.candidates.length>1?'<label>Source row<select id="sourceRow">'+opts(source.candidates.map((c,i)=>[String(i),c.label]),String(d.sourceRow))+'</select></label>':'')+sourceDetails(source.info):'')+'</div>';
+ const review='<div class="guided-review">'+d.columns.map((c,i)=>'<div><strong>'+esc(c)+'</strong><span class="'+(c===d.mappings.subject?'subject-text':'')+'">'+esc(c===d.mappings.assigned&&d.recipientEdited?(d.assignments||[]).filter(g=>g.division).map(g=>g.division+' — '+(g.user_ids.length?g.user_ids.map(id=>state.directory.find(p=>p.id===id)?.name||'Personnel '+id).join(', '):'Division inbox')).join('; '):d.cells[c]||(isRowNumber(c)?'Automatic':item.travel&&c===d.mappings.subject?'TRAVEL ORDER NO. '+d.month+'-… (assigned on registration)':'—'))+'</span></div>').join('')+(d.comment_text?'<div><strong>Comments / recommendations</strong><span>'+esc(d.comment_text)+'</span></div>':'')+'</div>';
+ $('content').innerHTML='<section class="guided-new"><header class="guided-heading"><h1>New Document</h1><div class="guided-steps" aria-label="Document registration steps">'+[['choose','Choose worksheet'],['details','Enter details'],['review','Review']].map(([key,label],i)=>'<span '+(step===key?'aria-current="step"':'')+'><b>'+(i+1)+'</b>'+label+'</span>').join('')+'</div><div class="guided-import">'+button(source?'Replace source file':'Import email or file','sourcefile','','upload')+'</div></header><div class="guided-body">'+(step==='review'?'<p class="notice">'+esc(item.kind==='internal'?'Internal':'External')+' · '+esc(item.name)+(d.direction?' · '+esc(d.direction):'')+' · Review entries before registration.</p>'+review:'<form id="newForm">'+controls+'<p class="guided-notice">'+icon('info')+'Fields follow the selected worksheet.</p>'+(step==='choose'?'<p class="guided-choice-help">Choose the register and original worksheet above, then continue.</p>':'<div class="guided-fields"><div>'+d.columns.filter(c=>!routing(c)).map(field).join('')+'</div><div>'+d.columns.filter(routing).map(field).join('')+'</div></div>'+commentField(d.comment_text||'',true,canonicalStatus(d.cells[d.mappings.status])))+'</form>')+sourcePanel+'</div><div id="newError" class="error" role="alert" hidden></div><footer class="guided-footer">'+button(step==='choose'?'Cancel':'Back',step==='choose'?'closenew':'newback','','back')+(step==='review'?button('Register document','registernew','primary','check'):'<button class="btn primary" form="newForm">'+(step==='choose'?'Continue':'Review document')+icon('chevron')+'</button>')+'</footer></section>';
+ $('newForm')?.querySelectorAll('[name^=cell]').forEach(el=>{if(/^cell\d+$/.test(el.name))el.id='newCell'+el.name.slice(4);});
+ if($('guidedKind'))$('guidedKind').onchange=e=>{setNewWorksheet(state.catalog.find(t=>t.kind===e.target.value).key);state.newStep='choose';renderNewDocument();};
+ if($('guidedWorksheet'))$('guidedWorksheet').onchange=e=>{setNewWorksheet(e.target.value);state.newStep='choose';renderNewDocument();};
+ if($('newForm'))$('newForm').onsubmit=e=>{e.preventDefault();captureNewDocument();state.newStep=step==='choose'?'details':'review';renderNewDocument();};
+ $('newSourceFile').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;captureNewDocument();const control=document.querySelector('[data-action=sourcefile]');control.disabled=true;
+  try{if(file.size>25*1024*1024)throw Error('Choose a file up to 25 MB.');const fd=new FormData();fd.append('file',file);const result=await api('/api/document-draft',fd);if(state.newDraft!==d||state.page!=='new')return;d.source=result;applySourceRow(0);state.dirty=true;state.newStep='details';renderNewDocument();toast('Review the imported details before registration.');}catch(error){showError(error);control.disabled=false;}
+ };
+ if($('sourceRow'))$('sourceRow').onchange=e=>{captureNewDocument();applySourceRow(Number(e.target.value));state.dirty=true;renderNewDocument();};
+}
+async function registerNewDocument(target){
+ const d=state.newDraft;if(!d||d.saving)return;d.saving=true;target.disabled=true;
+ try{const payload={register_key:d.register_key,internal_direction:d.direction||'',travel_month:d.month,cells:d.cells,comment_text:d.comment_text||'',source_token:d.source?.token,source_row:d.sourceRow};
+  const assigned=d.mappings.assigned,raw=d.cells[assigned]||'',groups=(d.assignments||[]).filter(g=>g.division);
+  // Preserve original imported wording unless the user explicitly chose structured recipients.
+  if(d.recipientEdited)payload.assignments=groups;
+  const result=await api('/api/new',payload);state.dirty=false;await loadData();Object.assign(state,state.newReturn||{page:'dashboard'});state.registerKind=d.template.kind;state.registerKey=d.register_key;state.internalDirection=d.direction||'';state.page='documents';state.collection=result.collection;state.newDraft=null;render();await openRecord(result.id);toast('Document registered.');
+ }catch(error){d.saving=false;target.disabled=false;showError(error);}
 }
 function sourceDetails(info) {
   return '<div class="source-meta">'+[['From',info.sender],['To',info.to],['Sent',info.sent],['Original reference',info.source_reference]].filter(([,v])=>v).map(([k,v])=>'<div><span>'+k+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
@@ -996,66 +1065,23 @@ function sourceRecordInfo(record) {
   return '<section class="section source-record"><h3>'+icon(source.type==='Email'?'file':'upload')+'Source '+(source.type==='Email'?'email':'file')+'</h3><p class="source-filename">'+esc(source.filename)+
     (source.sheet && source.sheet!==source.filename?' · '+esc(source.sheet):'')+(source.row?' · Row '+esc(source.row):'')+'</p>'+sourceDetails(source)+'</section>';
 }
-function renderNewDocument() {
-  const draft=state.newDraft;
-  const {collection,columns,mappings}=draft;
-  const record={columns,mappings,assigned_user_id:draft.assigned_user_id,assignments:draft.assignments,preserve_source:!!draft.register_key};
-  const excluded=new Set([mappings.reference,'Action Taken','MOV 1','MOV 2',...columns.filter(isRowNumber)]);
-  const fields=columns.filter(c=>!excluded.has(c));
-  const ordered=draft.register_key?fields:[mappings.subject,mappings.hard,mappings.status,mappings.assigned,mappings.action,...fields.filter(c=>![mappings.subject,mappings.hard,mappings.status,mappings.assigned,mappings.action].includes(c))].filter(c=>fields.includes(c));
-  const source=draft.source;
-  const importPanel='<section class="source-intake file-drop'+(source?' source-ready':'')+'"><div class="source-intake-head"><span class="source-intake-icon">'+icon('upload')+'</span><div><h3>'+ (source?'Source file ready for review':'Import source (optional)')+'</h3><p>'+ (source?esc(source.info.filename):'Fill available details from your file.')+'</p></div>'+button(source?'Replace file':'Browse','sourcefile',source?'':'primary','upload')+'</div>'+
-    '<input id="newSourceFile" type="file" aria-label="Import email or document source" hidden><p class="source-drop-hint">Or drop a file here · Up to 25 MB</p>'+
-    (source?'<div class="source-intake-body">'+source.warnings.map(w=>'<p class="notice">'+esc(w)+'</p>').join('')+
-      (source.candidates.length>1?'<label>Source row to register<select id="sourceRow">'+opts(source.candidates.map((c,i)=>[String(i),c.label]),String(draft.sourceRow))+'</select></label>':'')+
-      sourceDetails(source.info)+
-      (source.info.attachments.length?'<div class="source-attachments"><span class="field-label">Email attachments ('+source.info.attachments.length+')</span>'+source.info.attachments.map((a,i)=>'<a href="/api/draft-file/'+source.token+'?attachment='+i+'">'+icon('file')+esc(a.name)+'</a>').join('')+'</div>':'')+
-      '<div class="tools"><a class="btn" href="/api/draft-file/'+source.token+'">'+icon('download')+'Download original</a>'+button('Remove source','removesource','link')+'</div>'+ 
-      '<p class="source-review-note">Review the subject and routing below. The original source and extracted attachments will be saved with this document.</p></div>':'')+'</section>';
-  modal('New document',draft.template?.name||collection?.name||'Register correspondence for routing',(draft.register_key?'':importPanel)+
-    '<form id="newForm" class="grid document-fields new-document-form">'+(draft.register_key==='internal-1'?'<label class="full">Correspondence direction<select name="internalDirection" required>'+opts([['','Choose Incoming or Outgoing'],['incoming','Incoming'],['outgoing','Outgoing']],draft.direction)+'</select></label>':'')+(draft.template?.travel?'<label class="full">Travel Order month<input type="month" name="travelMonth" required><small>Leave Subject blank to generate the next monthly Travel Order number.</small></label>':'')+
-    ordered.map(c=>{const tag=!draft.register_key&&c===mappings.assigned?'div':'label';return '<'+tag+' data-field-kind="'+fieldKind(c,mappings)+'" class="'+([mappings.subject,mappings.action,mappings.assigned].includes(c)?'full ':'')+(tag==='div'?'recipient-field':'')+'"><span class="field-label">'+esc(c)+'</span>'+fieldControl(c,draft.cells[c]||'',columns.indexOf(c),record,true)+'</'+tag+'>';}).join('')+(draft.register_key?'':commentField(draft.comment_text||'',true,canonicalStatus(draft.cells[mappings.status])))+'</form>',
-    button('Cancel','close')+'<button form="newForm" class="btn primary">Register document</button>','document-new');
-  $('newForm').elements['cell'+columns.indexOf(mappings.subject)].required=!draft.template?.travel;
-  if($('newSourceFile'))$('newSourceFile').onchange=async e=>{
-    const file=e.target.files[0];if (!file) return;
-    captureNewDocument();
-    const control=$('dialog').querySelector('[data-action=sourcefile]');control.disabled=true;control.textContent='Reading file…';
-    $('dialog').querySelector('[form=newForm]').disabled=true;
-    try {
-      if (file.size>25*1024*1024) throw Error('Choose a file up to 25 MB.');
-      const data=new FormData();data.append('file',file);
-      const result=await api('/api/document-draft',data);
-      if (state.newDraft !== draft || !$('newForm')) return;
-      draft.source=result;draft.sourceRow=0;applySourceRow(0);state.dirty=true;
-      renderNewDocument();toast('Available details filled. Review them before registering.');
-    } catch(error) {showError(error);control.disabled=false;control.textContent=source?'Replace file':'Import email or file';$('dialog').querySelector('[form=newForm]').disabled=false;e.target.value='';}
-  };
-  if ($('sourceRow')) $('sourceRow').onchange=e=>{captureNewDocument();applySourceRow(Number(e.target.value));state.dirty=true;renderNewDocument();};
-  $('newForm').onsubmit=async e=>{
-    e.preventDefault();e.submitter.disabled=true;
-    try {
-      captureNewDocument();
-      const result=await api('/api/new',{register_key:draft.register_key,internal_direction:draft.direction||'',travel_month:$('newForm').elements.travelMonth?.value,collection:collection?.id,cells:draft.cells,comment_text:draft.comment_text||'',assignments:(draft.assignments||[]).filter(g=>g.division),source_token:draft.source?.token,source_row:draft.sourceRow});
-      state.dirty=false;state.newDraft=null;
-      await loadData();navigateWorkspace({page:'documents',internalDirection:draft.direction||'',collection:result.collection,department:'',inboxScope:'all',query:'',status:''});await openRecord(result.id);toast('Document Registered.');
-    } catch(error) {showError(error);e.submitter.disabled=false;}
-  };
-}
 function applySourceRow(index) {
-  const draft=state.newDraft;
-  const candidate=draft.source.candidates[index];
-  const next={...candidate.cells};
-  for (const column of ['Ref. No.','Action Taken','MOV 1','MOV 2']) delete next[column];
-  for (const column of Object.keys(draft.auto)) {
-    if (!(column in next) && draft.cells[column]===draft.auto[column]) delete draft.cells[column];
+  const draft=state.newDraft,candidate=draft.source.candidates[index];
+  const sourceCells=candidate.cells,mapped={};
+  const aliases={assigned:'Assigned to',reference:'Ref. No.',hard:'Hard Copy Routed',action:'Requested Actions'};
+  for(const column of draft.baseColumns){
+    const original=Object.keys(sourceCells).find(h=>normalize(h)===normalize(column));
+    const role=Object.keys(draft.mappings).find(key=>draft.mappings[key]===column);
+    const source=original||aliases[role];
+    if(source!==undefined&&sourceCells[source]!==undefined)mapped[column]=sourceCells[source];
   }
-  for (const [column,value] of Object.entries(next)) {
-    if (!draft.cells[column] || draft.cells[column]===draft.auto[column]) draft.cells[column]=value;
+  // Switching source rows must not overwrite the user's reviewed manual edits.
+  for(const column of draft.baseColumns){
+    if(column in mapped){if(!draft.cells[column]||draft.cells[column]===draft.auto[column])draft.cells[column]=mapped[column];}
+    else if(column in draft.auto&&draft.cells[column]===draft.auto[column])delete draft.cells[column];
   }
-  if(!(draft.assignments||[]).some(g=>g.division))draft.assignments=undefined;
-  draft.auto=next;draft.sourceRow=index;
-  draft.columns=[...new Set([...draft.baseColumns,...Object.keys(next).filter(c=>!standard.includes(c) && !isRowNumber(c))])];
+  draft.auto=mapped;draft.sourceRow=index;draft.columns=[...draft.baseColumns];
+  if(!draft.recipientEdited){draft.originalAssigned=draft.cells[draft.mappings.assigned]||'';draft.assignments=undefined;}
 }
 
 function deleteDocument() {
@@ -1110,6 +1136,7 @@ function captureDraft() {
   if (form.elements.commentText) state.draftComment=form.elements.commentText.value;
   state.dirty = state.draftComment!==(state.record.comment_text||'') || state.record.columns.some(column => state.draft[column] !== (state.record.cells[column] || '')) || JSON.stringify(state.draftAssignments.filter(g=>g.division))!==JSON.stringify(recordAssignments(state.record));
 }
+document.addEventListener('change',e=>{if(e.target.closest('#newForm')&&e.target.matches('[data-recipient-division],[data-recipient-users]'))state.newDraft.recipientEdited=true;},true);
 document.addEventListener('input', e => {
   if (e.target.closest('#newForm')) {captureNewDocument();state.dirty=true;}
   if (e.target.closest('#recordForm')) captureDraft();
@@ -1457,6 +1484,8 @@ document.addEventListener('click', async e => {
       return recoveryCodes({[account.username]:result.recovery_code});
     }
     switch (target.dataset.action) {
+      case 'matrixpage': matrixPage=Number(target.dataset.listPage);drawRows();$('matrix').closest('.table-wrap').scrollTop=0;break;
+      case 'sourcepage': sourcePage=Number(target.dataset.listPage);renderImports();break;
       case 'pageback': backWorkspace();break;
       case 'departments':
         state.departmentsOpen=!state.departmentsOpen;$('departmentsMenu').hidden=!state.departmentsOpen;target.setAttribute('aria-expanded',state.departmentsOpen);break;
@@ -1526,6 +1555,9 @@ document.addEventListener('click', async e => {
       }
       case 'confirmimport': await confirmImport(target); break;
       case 'new': await newDocument(); break;
+      case 'closenew': closeNewDocument();break;
+      case 'newback': captureNewDocument();state.newStep=state.newStep==='review'?'details':'choose';renderNewDocument();break;
+      case 'registernew': await registerNewDocument(target);break;
       case 'sourcefile': $('newSourceFile').click(); break;
       case 'removesource':
         captureNewDocument();state.newDraft.source=null;state.newDraft.auto={};state.newDraft.columns=[...state.newDraft.baseColumns];state.dirty=true;renderNewDocument();toast('Source removed. Review the remaining details.');break;

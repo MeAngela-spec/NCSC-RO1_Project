@@ -5,6 +5,36 @@ Python document routing and tracking for NCSC Regional Office I. The starting
 source is the `NCSC_RO1.zip` supplied on 24 November 2026. Existing document
 flows, NCSC assets, routing-slip template and sample files are retained.
 
+## Experiment — Guided New Document (0.7.0)
+
+New Document uses the approved Guided Entry layout within the existing sidebar
+and wave header. Its title has no duplicate logo/agency block. Import email or
+file sits above the rightmost worksheet selector. Choose worksheet, Enter details
+and Review are separate steps. Each of the 23 original worksheet definitions owns
+its complete field set; no generic fields replace unusual source columns. From,
+Requested Actions, recipients, Status, Staff and Type use searchable dropdowns
+where applicable. The nine routing actions include Other / Specify; imported
+custom values remain editable. Recipients support multiple divisions and named
+personnel with the existing private/shared access rules. Source files retain
+their original bytes and provenance after registration. Travel Order numbering
+is still allocated atomically on the host and resets by month.
+
+Large lists now hydrate records in a request-local SQLite snapshot with batched
+queries, rather than querying files, source information, divisions and receipts
+for every row. The workspace requests compact list payloads and shares worksheet
+metadata. Document, Deleted Documents and imported-source lists render at most
+50 entries per page; counts, search, date filters, exports and Select all matching
+still cover the full matching set. Dropdown results render up to 150 choices at
+a time, with search across every option. No records are deleted or sampled by
+these display limits. Supporting SQLite indexes are added during normal startup.
+
+Validation includes every worksheet's exact saved fields, receipt/privacy parity,
+source retention/retry, and an isolated 10,000-document workload. These checks
+are a tested scale, not a guarantee for unlimited documents or every host PC.
+The Windows workflow rebuilds and tests the versioned offline installer on each
+push; use the artifact for this commit after its run succeeds. Office data,
+accounts and uploads are not bundled with source or installers.
+
 ## Experiment — Account Directory (0.6.1)
 
 This version is published only on `Experiment`. The `main` branch is unchanged.

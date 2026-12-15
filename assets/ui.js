@@ -141,6 +141,8 @@
       }
       function render() {
         list.replaceChildren();visible=[...field.options].filter(o=>!o.hidden&&!o.disabled&&!o.parentElement.disabled&&o.label.toLocaleLowerCase().includes(query));
+        const totalMatches=visible.length;visible=visible.slice(0,150);
+        if(totalMatches>150){const hint=document.createElement('p');hint.className='ui-picker-empty';hint.textContent='Showing 150 of '+totalMatches+' matches. Type to narrow choices.';list.append(hint);}
         let group='';
         visible.forEach((option,i)=>{
           const name=option.parentElement.tagName==='OPTGROUP'?option.parentElement.label:'';
