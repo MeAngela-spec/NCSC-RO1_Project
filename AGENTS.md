@@ -85,3 +85,26 @@
   within one request snapshot. Preserve full matching counts, selection, export,
   chronological order and all access/acknowledgement checks across pages. Never
   describe display pagination as deleting, dropping or sampling stored records.
+
+## Approved worksheet and slip behavior
+
+- Keep the sidebar agency identity outside the scrolling navigation area.
+  Divisions expand progressively: division, Internal / External, worksheet.
+- Status controls, including personnel Edit, use each worksheet's source Excel
+  validation choices. Preserve literal imported/custom values and original fields.
+- New references use atomic per-prefix/year sequences and reserve imported values
+  without renumbering them. CL / CF / MC / OUT / JA are approved initial defaults.
+  Keep worksheets without a reference column unchanged and retain monthly Travel
+  Order numbering separately. Never recycle references after record deletion.
+- Print slip offers Ready to print and Edit slip. Keep the original eleven-row
+  grid and legend on every page, including blank rows for handwriting. DRN uses
+  actual references; office codes have no numbered suffixes or appended names.
+  Action Taken (nine choices plus Other / Specify) belongs in Notes / Remarks /
+  Actions; do not insert per-row document subjects into that column.
+- Use date calendars and hour/minute controls with AM/PM. Blank times use the
+  current print time; explicit edits take precedence. Regenerate automatic times
+  on reprint. Edits and added routing rows are print-only, retaining ownership,
+  permission and version checks. Keep slip editor paging and safe layout limits.
+- Batch selected print records and release database reads before conversion.
+  Document menus keep neutral action styling and a clearly visible three-line
+  trigger. Save changes and Cancel edit remain directly available.

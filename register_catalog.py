@@ -349,6 +349,10 @@ CATALOG = [{'key': 'internal-1',
   'header_row': 10,
   'travel': False}]
 
+from worksheet_rules import worksheet_rules
+for _item in CATALOG:
+    _item.update(worksheet_rules(_item['key']))
+
 def definition(key):
     return next((item for item in CATALOG if item['key']==key), None)
 

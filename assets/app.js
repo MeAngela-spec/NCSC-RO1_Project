@@ -64,7 +64,7 @@ const opts = (values, selected = '') => values.map(item => {
 const editor = () => ['admin', 'records'].includes(state.user?.role);
 const mapped = (r, key) => String(r.cells[r.mappings[key]] || '').trim();
 const statuses = ['For routing', 'Received', 'Pending', 'Ongoing', 'Completed', 'For Comment', 'For Signature'];
-const statusNames = {forrouting:'For routing',routed:'For routing',received:'Received',pending:'Pending',ongoing:'Ongoing',completed:'Completed',forcomment:'For Comment',forsignature:'For Signature'};
+const statusNames = {forrouting:'For routing',routed:'For routing',received:'Received',pending:'Pending',ongoing:'Ongoing',completed:'Completed',forcomment:'For Comment',forsignature:'For Signature',forcommentrecommendation:'For Comment',signatureinitial:'For Signature'};
 const canonicalStatus = value => Object.hasOwn(statusNames,normalize(value)) ? statusNames[normalize(value)] : value || 'For routing';
 const statusOf = r => r.preserve_source&&!mapped(r,'status')?'':canonicalStatus(mapped(r, 'status'));
 const departmentName = code => code==='__unassigned__' ? 'Documents awaiting division assignment' : state.departments.find(d=>d.code===code)?.name || departments[code] || code;
@@ -311,10 +311,14 @@ function registerLinks(kind,division='') {
   return state.catalog.filter(t=>t.kind===kind).map(t=>scopeLink(t.key,t.name,'','file',division)).join('');
 }
 function divisionNavigation(division) {
-  return '<div class="division-nav"><button class="nav-item" data-department="'+esc(division.code)+'">'+icon('folder')+esc(division.code)+'</button>'+['internal','external'].map(kind=>
+  state.expandedDivisions ||= new Set();
+  const open=state.expandedDivisions.has(division.code)||state.department===division.code;
+  return '<details class="division-nav" data-division-tree="'+esc(division.code)+'" '+(open?'open':'')+'><summary aria-label="'+esc(division.code)+' division">'+icon('folder')+'<span>'+esc(division.code)+'</span>'+icon('chevron')+'</summary><div class="division-branches"><button class="nav-item worksheet-link" data-department="'+esc(division.code)+'">All '+esc(division.code)+' documents</button>'+['internal','external'].map(kind=>
     '<details class="division-register"'+(state.department===division.code&&state.registerKind===kind?' open':'')+'><summary aria-label="'+esc(division.code)+' '+kind+' register">'+icon('folder')+'<span>'+(kind==='internal'?'Internal':'External')+'</span>'+icon('chevron')+'</summary><div class="division-worksheet-links">'+
-    '<button class="nav-item worksheet-link" data-division-kind="'+kind+'" data-division="'+esc(division.code)+'">All '+(kind==='internal'?'Internal records':'External worksheets')+'</button>'+registerLinks(kind,division.code)+'</div></details>').join('')+'</div>';
+    '<button class="nav-item worksheet-link" data-division-kind="'+kind+'" data-division="'+esc(division.code)+'">All '+(kind==='internal'?'Internal records':'External worksheets')+'</button>'+registerLinks(kind,division.code)+'</div></details>').join('')+'</div></details>';
 }
+document.addEventListener('toggle',e=>{if(e.target.matches('[data-division-tree]')){state.expandedDivisions ||= new Set();state.expandedDivisions[e.target.open?'add':'delete'](e.target.dataset.divisionTree);}},true);
+
 function divisionWorksheetFilters() {
   if(!state.department||!state.registerKind)return '';
   if(state.registerKind==='external')return '<div class="division-worksheet-filter"><label>External worksheet<select id="divisionWorksheetFilter" aria-label="Filter division by External worksheet">'+opts([['','All External worksheets'],...state.catalog.filter(t=>t.kind==='external').map(t=>[t.key,t.name])],state.registerKey)+'</select></label></div>';
@@ -327,7 +331,7 @@ function render() {
   const sidebarScroll=document.querySelector('.sidebar-navigation')?.scrollTop||0;
   const u=state.user;
   $('app').innerHTML='<header class="app-header"><div class="header-right"><div class="header-profile">'+icon('user')+'<span>'+esc(u.name)+' · '+esc(u.department)+'</span></div></div></header><div class="workspace">'+
-    '<aside class="sidebar"><div class="sidebar-navigation"><div class="sidebar-identity"><img src="/assets/ncsc-official-logo.webp" alt="Official NCSC seal"><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong><span>Regional Office I</span></div><p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation"><div class="nav-section nav-section-primary">'+navItem('dashboard','Dashboard','grid')+navItem('documents',editor()?'Document Register':'Assigned documents','file',state.rows.filter(inPeriod).length)+'</div>'+
+    '<aside class="sidebar"><div class="sidebar-identity"><img src="/assets/ncsc-official-logo.webp" alt="Official NCSC seal"><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong><span>Regional Office I</span></div><div class="sidebar-navigation"><p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation"><div class="nav-section nav-section-primary">'+navItem('dashboard','Dashboard','grid')+navItem('documents',editor()?'Document Register':'Assigned documents','file',state.rows.filter(inPeriod).length)+'</div>'+
     '<div class="nav-section nav-section-registers">'+['internal','external'].map(kind=>'<div class="register-nav"><button type="button" class="nav-item register-toggle" data-toggle-register="'+kind+'" aria-expanded="'+state[kind+'Open']+'" aria-controls="'+kind+'Worksheets">'+icon('folder')+'<strong>'+ (kind==='internal'?'Internal':'External')+'</strong><span class="nav-chevron">'+icon('chevron')+'</span></button><div id="'+kind+'Worksheets" class="worksheet-links" '+(!state[kind+'Open']?'hidden':'')+'>'+registerLinks(kind)+'</div></div>').join('')+'</div>'+
     (u.role==='staff'?'<div class="nav-section">'+['personal','department','interdivision'].map((scope,i)=>'<button class="nav-item" data-inbox-scope="'+scope+'">'+icon(i===0?'user':'folder')+['My Assignments','Division Inbox','Inter-Division Routing'][i]+'</button>').join('')+'</div>':'<div class="nav-section nav-section-records"><button class="nav-item register-toggle" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(divisionNavigation).join('')+'</div>'+ (editor()?navItem('imports','Imported Files','upload')+'<button class="nav-item" data-inbox-scope="classification">'+icon('folder')+'Needs Classification<span class="count">'+state.rows.filter(r=>inInbox(r,'classification')).length+'</span></button>':'')+'</div>')+
     '<div class="nav-settings"><button class="nav-item register-toggle" data-action="settings" aria-expanded="'+state.settingsOpen+'" aria-controls="settingsMenu">'+icon('settings')+'Settings<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="settingsMenu" class="settings-items" '+(!state.settingsOpen?'hidden':'')+'>'+(u.role==='admin'?navItem('accounts','Account Management','users'):'')+'<button class="nav-item" data-action="password">'+icon('lock')+'Change password</button><button class="nav-item" data-action="guide">'+icon('help')+'User Guide</button>'+(editor()?navItem('deleted','Deleted Documents','trash'):'')+'</div></div></nav></div><div class="sidebar-bottom"><div class="profile"><span class="avatar">'+esc(u.department)+'</span><div><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.department)+'</small></div></div><button class="nav-item logout-item" data-action="logout">'+icon('logout')+'Log out</button></div></aside><main class="content" id="content" data-page="'+esc(state.page)+'"></main></div>';
@@ -811,11 +815,13 @@ function changeRecipients(removeIndex=null) {
   if(isNew){draft.assignments=next;draft.recipientEdited=true;renderNewDocument();}else{state.draftAssignments=next;renderRecord();}
   state.dirty=true;
 }
+function recordStatuses(record){return state.catalog.find(t=>t.key===record.register_key)?.status_options||statuses;}
 function fieldControl(column, value, index, record, writable) {
   const key = Object.keys(record.mappings).find(k => record.mappings[k] === column);
   const name = 'cell' + index;
   const subjectClass=key==='subject'?' class="subject-text"':'';
   if (!writable) return '<textarea'+subjectClass+' name="' + name + '" readonly>' + esc(value) + '</textarea>';
+  if(key==='status')return choiceField(name,column,value,recordStatuses(record));
   if(record.preserve_source) {
     if(/date received|date released|hard copy routed|deadline|date submitted/i.test(column)&&(!value||/^\d{4}-\d{2}-\d{2}$/.test(value)))return '<input type="date" name="'+name+'" value="'+esc(value)+'">';
     return '<textarea'+subjectClass+' name="'+name+'" rows="1">'+esc(value)+'</textarea>';
@@ -1018,9 +1024,10 @@ function choiceField(name,label,value,choices,multiple=false){
 function newFieldControl(column,index){
  const draft=state.newDraft,value=draft.cells[column]||'',name='cell'+index,key=normalize(column);
  if(isRowNumber(column))return '<input name="'+name+'" value="'+esc(value)+'" readonly placeholder="Automatic">';
+ if(column===draft.mappings.reference)return '<input name="'+name+'" value="'+esc(value)+'" readonly placeholder="RO1-'+esc(draft.template.reference_prefix||'MEMO')+'-'+new Date().getFullYear()+'-00001…"><small>Assigned sequentially on registration. Existing source references are retained.</small>';
  if(column===draft.mappings.assigned)return recipientEditor(name,value,{assignments:draft.assignments!==undefined?draft.assignments:recordAssignments({},value)})+(value&&!draft.recipientEdited?'<small>Source entry: '+esc(value)+'. Choose recipients above to replace it.</small>':'');
  if(column===draft.mappings.action)return choiceField(name,'Requested actions',value,actions.map((v,i)=>(i+1)+' - '+v));
- if(column===draft.mappings.status)return choiceField(name,'Status',value,statuses);
+ if(column===draft.mappings.status)return choiceField(name,'Status',value,recordStatuses(draft));
  if(key.startsWith('actiontaken'))return choiceField(name,column,value,actionTakenOptions);
  if(key==='from'||key==='type'||key==='staff'){
   const existing=state.rows.filter(r=>r.register_key===draft.register_key).map(r=>r.cells[column]).filter(Boolean);
@@ -1171,7 +1178,7 @@ function printSlips(ids,mode = 'combined') {
   if (ids.length > 100) { toast('Print up to 100 routing slips in one batch.'); return; }
   window.open('/printing?ids='+encodeURIComponent(ids.join(','))+'&mode='+mode, '_blank', 'noopener');
 }
-function printSlip() { const count=(state.record.assignments||[]).reduce((sum,g)=>sum+(g.user_ids.length||1),0);printSlips([state.record.id],count>1?'combined':'individual'); }
+function printSlip() {printSlips([state.record.id],'combined');}
 function printMatrix(rows = filteredRows()) {
   if (!rows.length) { toast('There are no documents to print.'); return; }
   // A normal form opens a print tab synchronously, without encoding full records
@@ -1396,7 +1403,7 @@ function guide() {
     '<li><strong>Review and route.</strong> In Document Register, choose View to read a record or Edit to update it. Check its subject and reference number, add each division, select one or more personnel or leave personnel blank for its shared inbox, choose the requested action, then save. Expand Divisions to view each division’s documents.</li>' +
     '<li><strong>The division acts.</strong> Staff see My Assignments, Division Inbox and Inter-Division Routing separately. Inter-Division Routing contains only accessible documents assigned to multiple divisions. Personal assignments are visible only to the selected personnel, administrators, ORD and records officers. Use Acknowledge document to remove New. One member acknowledges for the shared division inbox; personal assignments require each assigned account. Additional members can acknowledge inter-division documents individually; administrators, ORD and records officers can review the named receipts in View document. Opening a document does not acknowledge it. Record Action Taken and attach MOVs as needed.</li>' +
     '<li><strong>Dashboard and accounts.</strong> Division Summary opens each division’s documents. Choose a year or Date on the dashboard or register to filter counts and documents. Date uses Hard Copy Routed, or the registration date when blank. Use the three-dot menus for document, worksheet, account and list actions. The six cards filter saved statuses. For Comment reveals a comments/recommendations field; saved comments and their authors remain in history. Signatures remain on paper; the officer updates the status after signing. Account Management groups current and archived accounts by division, with search and division filtering.</li><li><strong>Change password.</strong> In Settings, enter your current password, generated recovery code, new password and confirmation. Save the replacement code displayed after success. If you lost your code, request a replacement from the administrator. Other sessions for your account will end.</li>' +
-    '<li><strong>Update and print.</strong> Save the status. Print slip automatically opens the browser print dialog using the supplied Word template. Use Select documents and click rows to print different documents on a shared NCSC routing sheet. For multiple documents or multiple recipients of one subject, review/edit the print-only subject and each routing row’s date/time, then choose Print shared slip. Saved records and references stay unchanged. The host needs Microsoft Word or LibreOffice.</li>' +
+    '<li><strong>Update and print.</strong> Print slip offers Ready to print using saved details, or Edit slip for print-only changes. Select calendar dates and enter an hour/minute with AM or PM; blank times use the printing time, including on reprint. Action Taken uses the nine NCSC actions or Other / Specify and appears in Notes / Remarks / Actions. Office/name cells use routing codes. Every page retains all eleven template rows and the action legend for handwriting. Shared slips show their immutable Reference No. values in DRN. Add routing rows if needed; none of these print-only changes update saved records. Use Select documents to prepare a shared slip from multiple documents. The host needs the bundled converter or Microsoft Word/LibreOffice.</li>' +
     '<li><strong>Delete and restore.</strong> Records officers can move individual or selected documents to Deleted Documents. Restore returns them with their files and history. Use Select documents and Select all shown in Deleted Documents to restore a batch. Only administrators can delete permanently; a confirmation is required. Imported Files also supports Select files and Select all; deleting a source moves its active rows to Deleted Documents.</li>' +
     '<li><strong>Retire staff access.</strong> Administrators can Archive an account in Account Management. Restore from Archived accounts, then Edit to enable it. Administrators can permanently delete archived individual logins after confirmation; history and private assignments remain protected.</li>' +
     '<li><strong>Print a readable matrix.</strong> Print matrix opens the print dialog in A4 landscape. Routing and follow-up fields use separate sections with the same reference numbers. Extra imported columns continue in further sections. Table entries consistently use Arial 10 pt.</li></ol>' +

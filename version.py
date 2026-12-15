@@ -1,4 +1,4 @@
-APP_VERSION = "0.7.0"
+APP_VERSION = "0.8.0"
 PRODUCT = "NCSC RO1 Document Routing and Tracking — Experiment"
 DATA_FOLDER = "NCSCRO1-Experiment"
 MUTEX_NAME = r"Local\NCSCRO1Experiment"

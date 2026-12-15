@@ -74,18 +74,16 @@ def put_cell(cell, value, bold=False, align=None):
 
 
 def _height(values, widths):
-    # Use the same 10 pt font on every row; paginate instead of shrinking text.
-    lines = max(sum(max(1, math.ceil(len(line)/max(4, (width-10)/5.5))) for line in value.split("\n"))
-                for value, width in zip(values, widths))
-    return max(48, lines*13+12)
+    return 36  # The supplied template uses eleven 720-twip (36 pt) routing rows.
 
 def _row_parts(values, widths):
-    """Continue long entries on another sheet rather than reduce the common font."""
+    """Continue long text in later routing rows at the original font and row height."""
     wrapped = [[part for line in value.split("\n") for part in
-                (textwrap.wrap(line,width=max(4,int((width-10)/5.5)),replace_whitespace=False,
+                (textwrap.wrap(line,width=max(4,int((width-8)/5.5)),replace_whitespace=False,
                                drop_whitespace=False) or [""])] for value,width in zip(values,widths)]
-    for offset in range(0,max(map(len,wrapped)),24):
-        yield ["\n".join(lines[offset:offset+24]) if len(lines)>24 else values[index] if index!=5 or offset==0 else ""
+    for offset in range(0,max(map(len,wrapped)),2):
+        yield ["\n".join(lines[offset:offset+2]) if len(lines)>2 else
+               values[index] if index!=5 or offset==0 else ""
                for index,lines in enumerate(wrapped)]
 
 def format_row(row, values, widths):
@@ -96,7 +94,7 @@ def format_row(row, values, widths):
     if height is None:
         height=etree.SubElement(props,W+"trHeight")
     height.set(W+"val",str(int(_height(values,widths)*20)))
-    height.set(W+"hRule","atLeast")
+    height.set(W+"hRule","exact")
     if props.find("w:cantSplit",NS) is None:
         etree.SubElement(props,W+"cantSplit")
     for cell,text in zip(row.findall("w:tc",NS),values):
@@ -117,66 +115,70 @@ def format_row(row, values, widths):
 
 
 def combined_sheet(template, rows, subject="SELECTED DOCUMENTS", reference=None):
-    """One selected document per row, sharing each original NCSC sheet."""
+    """Fill complete copies of the original grid, including its handwriting rows."""
     with ZipFile(template) as source:
-        root = etree.fromstring(source.read("word/document.xml"))
-        body = root.find("w:body", NS)
-        original = [copy.deepcopy(child) for child in body if child.tag != W+"sectPr"]
-        section = body.find("w:sectPr", NS)
-        table = [child for child in original if child.tag == W+"tbl"][1]
-        model = table.findall("w:tr", NS)[2]
-        widths = [int(cell.find("w:tcPr/w:tcW", NS).get(W+"w"))/20 for cell in model.findall("w:tc", NS)]
-        pages, current, used = [], [], 0
-        for row in rows:
-            values = [row.get(key, "") for key in ("from", "sign", "to", "date", "time", "note", "received")]
+        root=etree.fromstring(source.read("word/document.xml"))
+        body=root.find("w:body",NS)
+        original=[copy.deepcopy(child) for child in body if child.tag!=W+"sectPr"]
+        section=body.find("w:sectPr",NS)
+        table=[child for child in original if child.tag==W+"tbl"][1]
+        models=table.findall("w:tr",NS)[2:]
+        widths=[int(cell.find("w:tcPr/w:tcW",NS).get(W+"w"))/20 for cell in models[0].findall("w:tc",NS)]
+        header_cells=[child for child in original if child.tag==W+'tbl'][0].findall('w:tr',NS)[1].findall('w:tc',NS)
+        ref_width=int(header_cells[1].find('w:tcPr/w:tcW',NS).get(W+'w'))/20
+        ref_characters=max(8,int((ref_width-8)/5.5))
+        def header_lines(refs):
+            return sum(max(1,math.ceil((len(ref)+(7 if i==0 else 0))/ref_characters)) for i,ref in enumerate(refs))
+        pages,current,references=[],[],[]
+        print_time=datetime.now().strftime("%I:%M %p")
+        physical_rows=0
+        for entry in rows:
+            row={**entry,'time':str(entry.get('time') or print_time)}
+            ref=str(entry.get('reference') or reference or '')
+            values=[str(row.get(key,"") or '') for key in ("from","sign","to","date","time","note","received")]
             for fields in _row_parts(values,widths):
-                height = _height(fields, widths)
-                if current and (used+height > ROW_BUDGET or len(current) >= 6):
-                    pages.append(current)
-                    current, used = [], 0
+                physical_rows+=1
+                if physical_rows>500:raise ValueError('This printout exceeds 500 physical routing rows. Shorten remarks or print fewer documents at a time.')
+                if len(current)>=len(models) or (current and ref and ref not in references and (len(references)>=4 or header_lines(references+[ref])>3)):
+                    pages.append((current,references));current,references=[],[]
+                if ref and header_lines([ref])>3:raise ValueError('A source reference is too long for the slip header. Review the worksheet reference mapping.')
                 current.append(fields)
-                used += height
-        if current:
-            pages.append(current)
+                if ref and ref not in references:references.append(ref)
+        if current:pages.append((current,references))
+        if not pages:pages=[([],[])]
         for child in list(body):
-            if child is not section:
-                body.remove(child)
-        for index, values in enumerate(pages):
+            if child is not section:body.remove(child)
+        for index,(values,refs) in enumerate(pages):
+            page=[copy.deepcopy(child) for child in original]
             if index:
-                paragraph = etree.Element(W+"p")
-                etree.SubElement(etree.SubElement(paragraph, W+"r"), W+"br").set(W+"type", "page")
-                body.insert(body.index(section), paragraph)
-            page = [copy.deepcopy(child) for child in original]
-            tables = [child for child in page if child.tag == W+"tbl"]
-            heads = tables[0].findall("w:tr", NS)[1].findall("w:tc", NS)
-            put_cell(heads[0], "SUBJECT  : "+subject, bold=True)
-            put_cell(heads[1], "DRN  : "+reference if reference is not None else f"BATCH  : {index+1} / {len(pages)}", bold=True)
-            data_table = tables[1]
-            existing = data_table.findall("w:tr", NS)
+                if page[0].tag==W+'p':
+                    props=page[0].find('w:pPr',NS)
+                    if props is None:props=etree.Element(W+'pPr');page[0].insert(0,props)
+                    if props.find('w:pageBreakBefore',NS) is None:etree.SubElement(props,W+'pageBreakBefore')
+                else:
+                    paragraph=etree.Element(W+'p');props=etree.SubElement(paragraph,W+'pPr')
+                    etree.SubElement(props,W+'pageBreakBefore')
+                    spacing=etree.SubElement(props,W+'spacing')
+                    for key,value in {'before':'0','after':'0','line':'1','lineRule':'exact'}.items():spacing.set(W+key,value)
+                    body.insert(body.index(section),paragraph)
+            tables=[child for child in page if child.tag==W+"tbl"]
+            heads=tables[0].findall("w:tr",NS)[1].findall("w:tc",NS)
+            put_cell(heads[0],"SUBJECT  : "+subject,bold=True)
+            put_cell(heads[1],"DRN  : "+(reference if reference is not None else "\n".join(refs)),bold=True)
+            data_table=tables[1];existing=data_table.findall("w:tr",NS)
             for header in existing[:2]:
-                props = header.find("w:trPr", NS)
-                if props is None:
-                    props = etree.Element(W+"trPr")
-                    header.insert(0, props)
-                if props.find("w:tblHeader", NS) is None:
-                    etree.SubElement(props, W+"tblHeader")
-            for old in existing[2:]:
-                data_table.remove(old)
-            for fields in values:
-                new = copy.deepcopy(model)
-                format_row(new,fields,widths)
-                data_table.append(new)
-            if reference is not None:
-                used=sum(_height(fields,widths) for fields in values)
-                while used+48<=ROW_BUDGET:
-                    blank=copy.deepcopy(model)
-                    format_row(blank,[""]*7,widths)
-                    data_table.append(blank);used+=48
-            for child in page:
-                body.insert(body.index(section), child)
-        output = io.BytesIO()
-        with ZipFile(output, "w") as destination:
+                props=header.find("w:trPr",NS)
+                if props is None:props=etree.Element(W+"trPr");header.insert(0,props)
+                if props.find("w:tblHeader",NS) is None:etree.SubElement(props,W+"tblHeader")
+            for old in existing[2:]:data_table.remove(old)
+            for row_index,model in enumerate(models):
+                row=copy.deepcopy(model)
+                format_row(row,values[row_index] if row_index<len(values) else [""]*7,widths)
+                data_table.append(row)
+            for child in page:body.insert(body.index(section),child)
+        output=io.BytesIO()
+        with ZipFile(output,"w") as destination:
             for info in source.infolist():
-                destination.writestr(info, etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
-                                    if info.filename == "word/document.xml" else source.read(info.filename))
+                destination.writestr(info,etree.tostring(root,xml_declaration=True,encoding="UTF-8",standalone=True)
+                    if info.filename=="word/document.xml" else source.read(info.filename))
         return output.getvalue()

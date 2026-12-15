@@ -264,7 +264,7 @@
     items[0].before(wrap);let destructive=false;
     items.forEach(item=>{
       if(item.classList.contains('danger')&&!destructive&&panel.children.length){const divider=document.createElement('div');divider.className='ui-menu-divider';divider.setAttribute('role','separator');panel.append(divider);}
-      destructive=destructive||item.classList.contains('danger');decorateMenuItem(item);
+      destructive=destructive||item.classList.contains('danger');item.classList.remove('primary','view-button','edit-button');decorateMenuItem(item);
       item.setAttribute('role','menuitem');item.tabIndex=-1;panel.append(item);
     });wrap.append(trigger,panel);
     function open(last=false) {

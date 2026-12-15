@@ -1,3 +1,32 @@
+15 DECEMBER 2026 - 0.8.0 - EXPERIMENT: WORKSHEET CONTROLS AND COMPLETE SLIPS
+
+- Fixed sidebar logo/title with an independently scrolling navigation area.
+  Division folders expand into Internal / External, then worksheet links.
+- Status dropdowns for staff and administrators use the source worksheet's Excel
+  validation choices. Existing/custom values remain available via Other / Specify.
+- Print slip starts with Ready to print or Edit slip. Calendar dates, hour/minute
+  spinners and AM/PM replace manually typed date/time text. Blank times use the
+  print time, including on reprint; explicit edited times take precedence.
+- Every slip page keeps all eleven template rows, including unused blank rows.
+  Long notes continue without shrinking the text. DRN uses actual references,
+  including for shared slips. Office/name entries use codes without appended
+  personnel names or numeric suffixes. Action Taken (nine choices plus Other /
+  Specify) fills Notes / Remarks / Actions; per-row subjects are not added there.
+- Added print-only rows retain reference ownership, access and version checks.
+  Ten editor rows per page, explicit layout limits, batched selected-record reads
+  and database release before conversion preserve bounded work during printing.
+- Enlarged three-line document menu; Edit document uses normal menu styling.
+- New references use atomic per-prefix, per-year sequences. Source examples drive
+  MEMO, OO, IN, OC, CO, AO, RSO, SO, NM, RONM, MEMO-AO and ADV. Approved defaults
+  for sheets without populated examples are CL, CF, MC, OUT and JA. Existing
+  imported references are reserved without rewriting them. Original worksheet
+  columns and monthly Travel Order numbering are retained.
+- Temporary fictional tests cover all 23 worksheet profiles, original-template
+  PDF layout and a 10,000-document workload. No demo office data is installed.
+
+Installer version: 0.8.0. Experiment only. The Windows build must succeed and its
+artifact must exist before this version is described as ready to install.
+
 15 DECEMBER 2026 - 0.7.0 - EXPERIMENT: GUIDED ENTRY AND LARGE-LIST LOADING
 
 - New Document follows the selected Guided Entry design. Title only; no duplicate

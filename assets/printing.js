@@ -1,66 +1,57 @@
-'use strict';
-(async () => {
-  const workspace=document.getElementById('printWorkspace');
-  const control=document.getElementById('openPrint');
-  const count=document.getElementById('printCount');
-  const params=new URLSearchParams(location.search);
-  const ids=(params.get('ids')||'').split(',').filter(Boolean);
-  const mode=params.get('mode')||'combined';
-  let shared=mode==='combined'&&ids.length>1;
-  const edit=document.createElement('button');edit.className='btn';edit.textContent='Edit slip details';edit.hidden=true;control.after(edit);
-  let ready=false, csrf='', draft=null;
-  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const fields=[['subject','Document subject',500],['from','From',120],['to','Assigned / routed to',200],['date','Date',80],['time','Time',80],['note','Notes / remarks / actions (Action Taken)',3000],['sign','Signature / initials',120],['received','Received by',200]];
-  async function request(path,body) {
-    const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body)});
-    const result=await response.json();if(!response.ok)throw Error(result.error||'The slip could not be prepared.');return result;
-  }
-  const openPrint=()=>{if(ready){window.focus();window.print();}};
-  control.onclick=openPrint;
+/* Exact-template printing: saved details or an explicit print-only editor. */
+(async()=>{
+  const workspace=document.getElementById('printWorkspace'),control=document.getElementById('openPrint'),count=document.getElementById('printCount');
+  const params=new URLSearchParams(location.search),ids=(params.get('ids')||'').split(',').filter(Boolean),requestedMode=params.get('mode')||'combined';
+  const edit=document.createElement('button');edit.className='btn';edit.textContent='Edit slip';edit.hidden=true;control.after(edit);
+  let csrf='',base=null,draft=null,ready=false,busy=false,extra=0,editPage=1,lastEdited=false;
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const iso=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'');
+  const quantity=(n,label)=>n+' '+label+(n===1?'':'s');
+  const options=(choices,value)=>choices.map(v=>'<option value="'+esc(v)+'" '+(v===value?'selected':'')+'>'+esc(v)+'</option>').join('');
+  async function request(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error||'The slip could not be prepared.');return data;}
+  const showError=e=>{const box=document.getElementById('slipError');if(box){box.hidden=false;box.textContent=e.message;}else{workspace.innerHTML='<section class="print-loading"><h1>Printing needs attention</h1><p class="error" role="alert">'+esc(e.message)+'</p><button class="btn" id="retryPrint">Return to print options</button></section>';document.getElementById('retryPrint').textContent=base?'Return to print options':'Try again';document.getElementById('retryPrint').onclick=base?choices:()=>location.reload();}};
+  const openPrint=()=>{if(ready){window.focus();window.print();}};control.onclick=()=>prepare(lastEdited).catch(showError);edit.onclick=editor;
   window.addEventListener('afterprint',()=>{control.textContent='Print again';count.textContent=count.dataset.readyText+' · Print dialog closed';});
-  function editor() {
+  function choices(){
     ready=false;control.hidden=true;edit.hidden=true;
-    document.querySelector('.printing-header strong').textContent='Edit shared routing slip';
-    count.textContent=ids.length+' document'+(ids.length===1?'':'s')+' · '+draft.rows.length+' routing rows · Print-only changes';
-    workspace.innerHTML='<section class="shared-slip-editor"><div class="shared-slip-heading"><h1>Review shared slip details</h1><p>Changes below apply only to this printout. Saved records, reference numbers and the official NCSC template stay intact.</p></div><form id="sharedSlipForm" class="stack"><label>Slip title / subject<input name="sharedSubject" required maxlength="200" value="'+esc(draft.subject)+'"></label>'+draft.rows.map((row,index)=>
-      '<fieldset class="slip-row-fields"><legend>Routing row '+(index+1)+' · '+esc(row.reference)+'</legend><div class="grid">'+fields.map(([key,label,limit])=>'<label '+(['subject','note'].includes(key)?'class="full"':'')+'>'+label+(['subject','note'].includes(key)?'<textarea name="row'+index+'_'+key+'" maxlength="'+limit+'" '+(key==='subject'?'required':'')+'>'+esc(row[key])+'</textarea>':'<input name="row'+index+'_'+key+'" maxlength="'+limit+'" value="'+esc(row[key])+'" '+(key==='date'?'placeholder="YYYY-MM-DD or original date"':key==='time'?'placeholder="e.g. 09:00 AM"':'')+'>')+'</label>').join('')+'</div></fieldset>').join('')+'<div id="slipError" class="error" role="alert" hidden></div><div class="shared-slip-actions"><span>References are included automatically in each printed row.</span><button class="btn primary" type="submit">Print shared slip</button></div></form></section>';
-    document.getElementById('sharedSlipForm').onsubmit=async e=>{
-      e.preventDefault();const submit=e.submitter;submit.disabled=true;submit.textContent='Preparing printout…';document.getElementById('slipError').hidden=true;
-      draft={subject:e.target.elements.sharedSubject.value,rows:draft.rows.map((row,index)=>({id:row.id,version:row.version,...(row.row_key?{row_key:row.row_key}:{}),reference:row.reference,...Object.fromEntries(fields.map(([key])=>[key,e.target.elements['row'+index+'_'+key].value]))}))};
-      try {await prepare();}catch(error){const el=document.getElementById('slipError');if(el){el.hidden=false;el.textContent=error.message;submit.disabled=false;submit.textContent='Print shared slip';}else failure(error);}
-    };
+    document.querySelector('.printing-header strong').textContent='Print routing slip';count.textContent=quantity(ids.length,'document')+' · '+quantity(base.rows.length,'routing row');
+    workspace.innerHTML='<section class="slip-choice"><span class="slip-eyebrow">NCSC REGIONAL OFFICE I</span><h1>Prepare your routing slip</h1><p>The complete official template includes blank rows for handwritten additions.</p><div class="slip-source-summary"><strong>'+esc(base.subject)+'</strong><small>DRN: '+esc([...new Set(base.rows.map(r=>r.reference).filter(Boolean))].join(' · ')||'No reference number in the source worksheet')+'</small></div><div class="slip-choice-options"><button class="slip-choice-card" id="readySlip"><span class="slip-choice-symbol">✓</span><strong>Ready to print</strong><span>Fill the slip from saved routing details, then open the print dialog.</span></button><button class="slip-choice-card" id="editSlip"><span class="slip-choice-symbol">✎</span><strong>Edit slip</strong><span>Adjust office codes, calendar dates, time and Action Taken for this printout.</span></button></div><p class="help">An unspecified time uses the printing time. Saved document data stays unchanged.</p><div id="slipError" class="error" role="alert" hidden></div></section>';
+    document.getElementById('readySlip').onclick=()=>prepare(false).catch(showError);document.getElementById('editSlip').onclick=editor;
   }
-  edit.onclick=editor;
-  async function prepare() {
-    const payload={ids,mode};
-    if(shared)payload.draft={subject:draft.subject,rows:draft.rows.map(({reference,...row})=>row)};
-    const job=await request('/api/print-job',payload);
-    if(!job.pages?.length)throw Error('No printable pages were generated.');
-    const pages=document.createElement('div');pages.className='print-pages';
-    const loads=[];
-    for(const page of job.pages){
-      const sheet=document.createElement('section');sheet.className='print-sheet';sheet.style.setProperty('--sheet-width',page.width_mm+'mm');sheet.style.setProperty('--sheet-height',page.height_mm+'mm');
-      const image=document.createElement('img');image.alt='NCSC routing slip · Page '+(page.index+1);image.loading='eager';
-      loads.push(new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(Error('A print page could not load. Review document access and try again.'));}));
-      image.src=page.url;sheet.append(image);pages.append(sheet);
-    }
-    await Promise.all(loads);await Promise.all([...pages.querySelectorAll('img')].map(img=>img.decode()));
-    let style=document.getElementById('printPageSize');if(!style){style=document.createElement('style');style.id='printPageSize';document.head.append(style);}
-    style.textContent='@page{size:'+job.pages[0].width_mm+'mm '+job.pages[0].height_mm+'mm;margin:0}';
-    workspace.replaceChildren(pages);
-    count.dataset.readyText=ids.length+' document'+(ids.length===1?'':'s')+' · '+job.pages.length+' page'+(job.pages.length===1?'':'s')+' · Original NCSC template';count.textContent=count.dataset.readyText;
-    document.querySelector('.printing-header strong').textContent=shared?'Print shared routing slip':'Print routing slip';
-    ready=true;control.hidden=false;edit.hidden=!shared;
-    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));openPrint();
+  function noteField(row,i){const choices=base.action_options||[],custom=Boolean(row.note&&!choices.includes(row.note));return '<select name="row'+i+'_note" data-slip-note="'+i+'" aria-label="Action Taken for routing row '+(i+1)+'"><option value="">Choose an action</option>'+options(choices,custom?'':row.note)+'<option value="__custom__" '+(custom?'selected':'')+'>Other / Specify</option></select><textarea name="row'+i+'_noteCustom" aria-label="Specify Action Taken for routing row '+(i+1)+'" maxlength="3000" rows="2" '+(custom?'required':'hidden')+'>'+esc(custom?row.note:'')+'</textarea>';}
+  function timeFields(row,i){const m=/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec(row.time||'');let hour=m?Number(m[1]):'',minute=m?Number(m[2]):'',period=m?.[3]?.toUpperCase()||(m?(hour>=12?'PM':'AM'):(new Date().getHours()>=12?'PM':'AM'));if(m&&!m[3])hour=hour%12||12;
+    return '<span class="slip-time"><input type="number" name="row'+i+'_hour" aria-label="Hour for routing row '+(i+1)+'" min="1" max="12" step="1" inputmode="numeric" placeholder="hh" value="'+hour+'"><span>:</span><input type="number" name="row'+i+'_minute" aria-label="Minute for routing row '+(i+1)+'" min="0" max="59" step="1" inputmode="numeric" placeholder="mm" value="'+minute+'"><select name="row'+i+'_period" aria-label="AM or PM for routing row '+(i+1)+'">'+options(['AM','PM'],period)+'</select></span><small>Blank time = printing time.</small>';
   }
-  function failure(error){
-    workspace.innerHTML='<div class="print-loading"><h1>Printing needs attention</h1><p class="error" role="alert">'+esc(error.message)+'</p><button class="btn primary" id="retryPrint">Try again</button></div>';
-    document.getElementById('retryPrint').onclick=()=>location.reload();
+  function editor(){
+    if(busy)return;if(!draft)draft=structuredClone(base);ready=false;control.hidden=true;edit.hidden=true;
+    document.querySelector('.printing-header strong').textContent='Edit routing slip';count.textContent=quantity(ids.length,'document')+' · '+quantity(draft.rows.length,'routing row')+' · Print-only changes';
+    const parents=[...new Map(base.rows.map(r=>[r.id,r])).values()];
+    workspace.innerHTML='<section class="shared-slip-editor"><div class="shared-slip-heading"><h1>Edit slip details</h1><p>Action Taken goes in Notes / Remarks / Actions. Office/name fields use codes. Blank template rows remain available for handwriting.</p></div><form id="sharedSlipForm" class="stack"><label>Slip subject (print only)<input name="sharedSubject" required maxlength="200" value="'+esc(draft.subject)+'"></label>'+draft.rows.slice((editPage-1)*10,editPage*10).map((row,localIndex)=>{const i=(editPage-1)*10+localIndex;return '<fieldset class="slip-row-fields" data-slip-row="'+i+'"><legend>Routing row '+(i+1)+(row.reference?' · DRN '+esc(row.reference):'')+'</legend><div class="grid"><label>From office / code<input name="row'+i+'_from" maxlength="120" value="'+esc(row.from)+'"></label><label>To office / code<input name="row'+i+'_to" maxlength="200" value="'+esc(row.to)+'"></label><label>Date<input type="date" name="row'+i+'_date" aria-label="Date for routing row '+(i+1)+'" value="'+esc(row.calendar_date|| (iso(row.date)?row.date:''))+'">'+(row.date&&!iso(row.date)&&!row.calendar_date?'<small>Original date retained unless changed: '+esc(row.date)+'</small>':'')+'</label><label>Time'+timeFields(row,i)+'</label><label class="full">Action Taken'+noteField(row,i)+'</label><label>Signature / initials<input name="row'+i+'_sign" maxlength="120" value="'+esc(row.sign)+'"></label><label>Received by<input name="row'+i+'_received" maxlength="200" value="'+esc(row.received)+'"></label></div>'+(row.extra?'<button class="btn danger" type="button" data-remove-extra="'+i+'">Remove added row</button>':'')+'</fieldset>';}).join('')+'<div class="slip-editor-pagination"><button type="button" class="btn" id="slipPrevRows" '+(editPage===1?'disabled':'')+'>Previous rows</button><span>Rows '+((editPage-1)*10+1)+'–'+Math.min(editPage*10,draft.rows.length)+' of '+draft.rows.length+'</span><button type="button" class="btn" id="slipNextRows" '+(editPage*10>=draft.rows.length?'disabled':'')+'>Next rows</button></div><div class="slip-add-row">'+(parents.length>1?'<label>Reference for an added row<select name="extraParent" aria-label="Reference for added row">'+parents.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.reference||p.subject||'Selected document')+'</option>').join('')+'</select></label>':'')+'<button type="button" class="btn" id="addSlipRow">+ Add routing row</button></div><div id="slipError" class="error" role="alert" hidden></div><div class="shared-slip-actions"><button class="btn" type="button" id="slipOptions">Print options</button><span>Dates, time and actions affect this printout only.</span><button class="btn primary" type="submit">Print slip</button></div></form></section>';
+    const form=document.getElementById('sharedSlipForm');
+    form.querySelectorAll('[data-slip-note]').forEach(field=>field.onchange=()=>{const custom=form.elements[field.name+'Custom'],active=field.value==='__custom__';custom.hidden=!active;custom.required=active;});
+    form.querySelectorAll('input[type=date]').forEach(field=>field.onchange=()=>{field.dataset.changed='true';});
+    form.querySelectorAll('.slip-time input').forEach(field=>field.addEventListener('wheel',e=>{if(document.activeElement===field){e.preventDefault();e.deltaY<0?field.stepUp():field.stepDown();field.dispatchEvent(new Event('input',{bubbles:true}));}},{passive:false}));
+    function capture(){draft.subject=form.elements.sharedSubject.value;form.querySelectorAll('[data-slip-row]').forEach(fieldset=>{const i=Number(fieldset.dataset.slipRow),row=draft.rows[i];const get=k=>form.elements['row'+i+'_'+k];for(const key of ['from','to','sign','received'])row[key]=get(key).value;row.note=get('note').value==='__custom__'?get('noteCustom').value:get('note').value;const date=get('date');if(date.dataset.changed||date.value||!row.date){row.date=date.value;row.calendar_date=date.value;}const h=get('hour').value,min=get('minute').value;if(!h&&min)throw Error('Choose an hour for routing row '+(i+1)+'.');row.time=h?String(h).padStart(2,'0')+':'+String(min||0).padStart(2,'0')+' '+get('period').value:'';});}
+    document.getElementById('slipPrevRows').onclick=()=>{if(!form.reportValidity())return;try{capture();editPage=Math.max(1,editPage-1);editor();}catch(e){showError(e);}};
+    document.getElementById('slipNextRows').onclick=()=>{if(!form.reportValidity())return;try{capture();editPage=Math.min(Math.ceil(draft.rows.length/10),editPage+1);editor();}catch(e){showError(e);}};
+    document.getElementById('slipOptions').onclick=()=>{try{capture();choices();}catch(e){showError(e);}};
+    document.getElementById('addSlipRow').onclick=()=>{try{capture();if(draft.rows.length>=200)throw Error('Print up to 200 routing rows at a time.');const parent=parents.find(p=>p.id===(form.elements.extraParent?.value||parents[0].id));draft.rows.push({...parent,row_key:parent.id+':extra-'+(++extra),extra:true,from:'ORD',to:'',date:'',calendar_date:'',time:'',note:'',sign:'',received:''});editPage=Math.ceil(draft.rows.length/10);editor();}catch(e){showError(e);}};
+    form.querySelectorAll('[data-remove-extra]').forEach(button=>button.onclick=()=>{try{capture();draft.rows.splice(Number(button.dataset.removeExtra),1);editPage=Math.min(editPage,Math.max(1,Math.ceil(draft.rows.length/10)));editor();}catch(e){showError(e);}});
+    form.onsubmit=async e=>{e.preventDefault();try{capture();await prepare(true);}catch(error){showError(error);}};
   }
-  try {
-    if(!ids.length||ids.length>100)throw Error('Select between 1 and 100 documents to print.');
-    const me=await(await fetch('/api/me')).json();if(!me.user)throw Error('Your session has expired. Return to the register and log in again.');csrf=me.csrf;
-    if(mode==='combined'&&ids.length===1){const record=await(await fetch('/api/record/'+encodeURIComponent(ids[0]))).json();if(record.error)throw Error(record.error);shared=(record.assignments||[]).reduce((n,g)=>n+(g.user_ids.length||1),0)>1;}
-    if(shared){draft=await request('/api/slip-draft',{ids});editor();}else await prepare();
-  }catch(error){failure(error);}
+  async function prepare(edited){
+    if(busy)return;busy=true;control.disabled=true;const buttons=[...workspace.querySelectorAll('button')].map(b=>[b,b.disabled]);buttons.forEach(([b])=>b.disabled=true);count.textContent='Preparing the complete NCSC template…';
+    try{
+      const payload={ids,mode:edited?'combined':requestedMode};
+      if(edited)payload.draft={subject:draft.subject,rows:draft.rows.map(r=>({id:r.id,version:r.version,...(r.row_key?{row_key:r.row_key}:{}),from:r.from,to:r.to,...(!r.date||iso(r.date)?{date:r.date}:{}),time:r.time,note:r.note,sign:r.sign,received:r.received}))};
+      const job=await request('/api/print-job',payload);if(!job.pages?.length)throw Error('No printable pages were generated.');
+      const pages=document.createElement('div');pages.className='print-pages';const loads=[];
+      for(const page of job.pages){const sheet=document.createElement('section');sheet.className='print-sheet';sheet.style.setProperty('--sheet-width',page.width_mm+'mm');sheet.style.setProperty('--sheet-height',page.height_mm+'mm');const img=document.createElement('img');img.alt='NCSC routing slip · Page '+(page.index+1);img.loading='eager';loads.push(new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('A print page could not load. Review access and try again.'));}));img.src=page.url;sheet.append(img);pages.append(sheet);}
+      await Promise.all(loads);await Promise.all([...pages.querySelectorAll('img')].map(img=>img.decode()));
+      let style=document.getElementById('printPageSize');if(!style){style=document.createElement('style');style.id='printPageSize';document.head.append(style);}style.textContent='@page{size:'+job.pages[0].width_mm+'mm '+job.pages[0].height_mm+'mm;margin:0}';workspace.replaceChildren(pages);
+      count.dataset.readyText=quantity(ids.length,'document')+' · '+quantity(job.pages.length,'page')+' · Complete NCSC template';count.textContent=count.dataset.readyText;document.querySelector('.printing-header strong').textContent='Print routing slip';ready=true;lastEdited=edited;control.hidden=false;edit.hidden=false;
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));openPrint();
+    }finally{busy=false;control.disabled=false;buttons.forEach(([b,disabled])=>b.disabled=disabled);}
+  }
+  try{if(!ids.length||ids.length>100)throw Error('Select between 1 and 100 documents to print.');const me=await(await fetch('/api/me')).json();if(!me.user)throw Error('Your session has expired. Return to the register and log in again.');csrf=me.csrf;base=await request('/api/slip-draft',{ids});choices();}catch(e){showError(e);}
 })();

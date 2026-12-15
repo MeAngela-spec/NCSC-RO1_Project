@@ -136,6 +136,8 @@ def init():
         c.executescript("""
             CREATE TABLE IF NOT EXISTS reference_sequence(year INTEGER PRIMARY KEY,last INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS memo_reference_sequence(year INTEGER PRIMARY KEY,last INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS document_reference_sequence(prefix TEXT NOT NULL,year INTEGER NOT NULL,last INTEGER NOT NULL,PRIMARY KEY(prefix,year));
+            CREATE TABLE IF NOT EXISTS reference_ledger(reference TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         """)
         c.execute("""CREATE INDEX IF NOT EXISTS record_reference_index ON records(json_extract(cells, '$."Ref. No."'))""")
@@ -146,6 +148,7 @@ def init():
         for row in c.execute("SELECT id,name FROM collections WHERE register_key='' ").fetchall():
             original = by_sheet(row['name'].split(' · ')[-1])
             if original:c.execute('UPDATE collections SET register_key=? WHERE id=?',(original['key'],row['id']))
+        seed_reference_ledger(c)
         migrate_columns(c)
         c.execute("""CREATE TABLE IF NOT EXISTS imports(
             token TEXT PRIMARY KEY, collections TEXT NOT NULL)""")
@@ -361,16 +364,42 @@ def normalize_table(columns, values, mappings=None):
         normalized.append(cells)
     return CORE_COLUMNS + extras, normalized
 
-def next_reference(c):
-    year = datetime.now().year
+def observe_reference(c, value):
+    """Reserve imported/manual references and advance the corresponding high-water mark."""
+    reference=str(value or '').strip()
+    if not reference:return
+    c.execute('INSERT OR IGNORE INTO reference_ledger VALUES(?)',(reference.upper(),))
+    match=re.fullmatch(r'RO1-([A-Z]+(?:-[A-Z]+)*)-(20\d{2})-(\d+)',reference,re.I)
+    if not match:return
+    prefix,year,number=match[1].upper(),int(match[2]),int(match[3])
+    if prefix=='MEMO':
+        c.execute('INSERT INTO memo_reference_sequence VALUES(?,?) ON CONFLICT(year) DO UPDATE SET last=MAX(last,excluded.last)',(year,number))
+    else:
+        c.execute('INSERT INTO document_reference_sequence VALUES(?,?,?) ON CONFLICT(prefix,year) DO UPDATE SET last=MAX(last,excluded.last)',(prefix,year,number))
+
+def seed_reference_ledger(c):
+    if c.execute("SELECT 1 FROM app_metadata WHERE key='typed_reference_ledger_v1'").fetchone():return
+    for row in c.execute('SELECT r.cells,c.mappings FROM records r JOIN collections c ON c.id=r.collection_id').fetchall():
+        cells,mapping=json.loads(row['cells']),json.loads(row['mappings'])
+        observe_reference(c,cells.get(mapping.get('reference'),''))
+    c.execute("INSERT INTO app_metadata VALUES('typed_reference_ledger_v1',?)",(now(),))
+
+def next_reference(c, prefix='MEMO'):
+    prefix=str(prefix or 'MEMO').upper()
+    if not re.fullmatch(r'[A-Z]+(?:-[A-Z]+)*',prefix):raise ValueError('Choose a valid document reference code.')
+    year=datetime.now().year
     while True:
-        row = c.execute("INSERT INTO memo_reference_sequence(year,last) VALUES(?,1) ON CONFLICT(year) DO UPDATE SET last=last+1 RETURNING last", (year,)).fetchone()
-        if row["last"] > 99999:
-            raise ValueError("The five-digit memorandum reference sequence is full for this year. Contact the administrator.")
-        reference = f"RO1-MEMO-{year}-{row['last']:05d}"
-        exists = c.execute("""SELECT 1 FROM records WHERE json_extract(cells, '$."Ref. No."')=? LIMIT 1""", (reference,)).fetchone()
-        if not exists:
-            return reference
+        if prefix=='MEMO':
+            row=c.execute('INSERT INTO memo_reference_sequence(year,last) VALUES(?,1) ON CONFLICT(year) DO UPDATE SET last=last+1 RETURNING last',(year,)).fetchone()
+        else:
+            row=c.execute('INSERT INTO document_reference_sequence VALUES(?,?,1) ON CONFLICT(prefix,year) DO UPDATE SET last=last+1 RETURNING last',(prefix,year)).fetchone()
+        if row['last']>99999:raise ValueError('The five-digit '+prefix+' reference sequence is full for this year. Contact the administrator.')
+        reference=f"RO1-{prefix}-{year}-{row['last']:05d}"
+        if c.execute('SELECT 1 FROM reference_ledger WHERE reference=?',(reference,)).fetchone():continue
+        # Keep compatibility with old workspaces whose canonical records were inserted directly.
+        if c.execute("SELECT 1 FROM records WHERE json_extract(cells, '$.\"Ref. No.\"')=? LIMIT 1",(reference,)).fetchone():continue
+        observe_reference(c,reference)
+        return reference
 
 def migrate_columns(c):
     if c.execute("SELECT value FROM app_metadata WHERE key='canonical_columns_v4'").fetchone():
@@ -619,26 +648,32 @@ def attach_draft_source(c,user,rid,body):
     c.execute('INSERT INTO document_drafts VALUES(?,?,?)',(token,user['id'],rid))
     event(c,rid,user,'Registered from '+source['filename'])
 
-def prepare_record_batch(c, deleted=None, collection=None):
+def prepare_record_batch(c, deleted=None, collection=None, record_ids=None):
     """Request-local snapshot: constant query count, no cross-user or stale global cache."""
     if not c.in_transaction:c.execute('BEGIN')
     batch={'rows':{},'files':{},'sources':{},'versions':{},'users':{},'schemas':{},'departments':department_catalog(c)}
     clause='';params=[]
     if deleted is not None:clause=' WHERE r.deleted_at IS '+('NOT NULL' if deleted else 'NULL')
     if collection is not None:clause+=(' AND ' if clause else ' WHERE ')+'r.collection_id=?';params.append(collection)
+    scoped_ids=list(dict.fromkeys(record_ids)) if record_ids is not None else None
+    if scoped_ids is not None:
+        clause+=(' AND ' if clause else ' WHERE ')+('r.id IN ('+','.join('?' for _ in scoped_ids)+')' if scoped_ids else '0')
+        params.extend(scoped_ids)
+    related_where=(' WHERE record_id IN ('+','.join('?' for _ in scoped_ids)+')') if scoped_ids else (' WHERE 0' if scoped_ids is not None else '')
+    related_params=scoped_ids or []
     for row in c.execute('SELECT r.*,c.columns,c.mappings,c.name collection_name,c.register_key FROM records r JOIN collections c ON c.id=r.collection_id'+clause,params):
         batch['rows'][row['id']]=dict(row)
         if row['collection_id'] not in batch['schemas']:batch['schemas'][row['collection_id']]={key:json.loads(row[key]) for key in ('columns','mappings')}
         batch['versions'].setdefault(row['collection_id'],[]).append((row['id'],row['version'],row['deleted_at']))
-    for row in c.execute('SELECT id,record_id,name,kind,slot FROM files WHERE record_id IS NOT NULL'):
+    for row in c.execute('SELECT id,record_id,name,kind,slot FROM files'+(related_where or ' WHERE record_id IS NOT NULL'),related_params):
         if row['record_id'] in batch['rows']:batch['files'].setdefault(row['record_id'],[]).append(dict(row))
-    for row in c.execute('SELECT record_id,info FROM record_sources'):
+    for row in c.execute('SELECT record_id,info FROM record_sources'+related_where,related_params):
         if row['record_id'] in batch['rows']:batch['sources'][row['record_id']]=source_summary(json.loads(row['info']))
     for row in c.execute('SELECT id,name,username,department,active,archived_at FROM users'):
         batch['users'][row['id']]=dict(row)
     for table in ('acknowledgements','department_acknowledgements','division_member_acknowledgements'):
         batch[table]={}
-        for row in c.execute('SELECT a.*,u.name FROM '+table+' a JOIN users u ON u.id=a.user_id'):
+        for row in c.execute('SELECT a.*,u.name FROM '+table+' a JOIN users u ON u.id=a.user_id'+related_where.replace('record_id','a.record_id'),related_params):
             key=(row['record_id'],row['routing_revision'],row['department'].upper()) if table=='department_acknowledgements' else (row['record_id'],row['routing_revision'],row['user_id'])
             if table=='division_member_acknowledgements':key+=(row['department'].upper(),)
             batch[table][key]={'at':row['at'],'name':row['name']}
@@ -701,7 +736,7 @@ def record_year(record):
     """Use the register-reference year, then routed date, then registration year."""
     cells, mapping = record["cells"], record["mappings"]
     reference = cells.get(mapping.get("reference"), "")
-    match = re.search(r"\bRO1-(?:MEMO-)?((?:19|20|21)\d{2})-", reference, re.I)
+    match = re.search(r"\bRO1-(?:[A-Z]+(?:-[A-Z]+)*-)?((?:19|20|21)\d{2})-", reference, re.I)
     if match:
         return match[1]
     for value in (record.get("travel_month", ""), cells.get(mapping.get("hard"), ""), record["created"]):
@@ -950,7 +985,8 @@ def canonical_status(value):
     value = str(value).strip()
     choices = {"forrouting":"For routing", "routed":"For routing", "received":"Received",
                "pending":"Pending", "ongoing":"Ongoing", "completed":"Completed",
-               "forcomment":"For Comment", "forsignature":"For Signature"}
+               "forcomment":"For Comment", "forsignature":"For Signature",
+               "forcommentrecommendation":"For Comment", "signatureinitial":"For Signature"}
     return choices.get(norm(value), value or "For routing")
 
 class StaleSelectionError(ValueError):
@@ -1007,12 +1043,12 @@ def filled_docx(record, events):
                  "date":cells.get(mapping.get("hard"),""),"time":""}]
     expanded=[]
     for index,route in enumerate(routes):
-        recipients=route.get("recipients") or (recipient_destinations(record) if index==len(routes)-1 else [route.get("to","")])
+        recipients=slip_offices(record) if index==len(routes)-1 else [str(route.get("to","")).split(' — ')[0]]
         for recipient in recipients:
-            expanded.append({**route,"to":recipient,"date":printed_date(route.get("date","")),
-                "note":cells.get("Action Taken","") if index==len(routes)-1 else route.get("action_taken","")})
+            expanded.append({**route,"to":recipient,"time":"","date":printed_date(route.get("date","")),
+                "note":slip_action(record,recipient) if index==len(routes)-1 else route.get("action_taken","")})
     routes=expanded
-    return combined_sheet(ROOT/"templates/routing-slip.docx",routes,cells.get("Subject",""),cells.get("Ref. No.",""))
+    return combined_sheet(ROOT/"templates/routing-slip.docx",routes,str(cells.get(mapping.get('subject'),'') or ''),str(cells.get(mapping.get('reference'),'') or ''))
 
 def original_body_tables(children, namespaces):
     return [child for child in children if child.tag == "{"+namespaces["w"]+"}tbl"]
@@ -1075,6 +1111,7 @@ def selected_records(c, user, ids, limit=100):
     if not isinstance(ids, list) or not ids or len(ids) > limit:
         raise ValueError(f"Select between 1 and {limit} documents.")
     if len(ids)>100:prepare_record_batch(c)
+    elif len(ids)>1:prepare_record_batch(c,record_ids=ids)
     records = []
     for rid in dict.fromkeys(str(value) for value in ids):
         record = get_record(c, rid)
@@ -1116,56 +1153,90 @@ def filled_slips(c, records):
                                     if info.filename == "word/document.xml" else source.read(info.filename))
         return output.getvalue()
 
+def slip_offices(record):
+    # A personnel route keeps a row per person, using the office/code rather than a name.
+    groups=record.get('assignments',[])
+    if groups:return [g['division'] for g in groups for _ in (g['user_ids'] or [None])]
+    raw=str(record['cells'].get(record['mappings'].get('assigned'),'') or '')
+    return [part.strip() for part in re.split(r'[/;]',raw) if part.strip()] or ['']
+
+def slip_action(record, office=''):
+    columns=record['columns'];cells=record['cells']
+    specific=next((h for h in columns if norm(h)==('actiontaken'+norm(office))),None)
+    common=next((h for h in columns if norm(h)=='actiontaken'),None)
+    column=specific or common
+    if column is not None:return str(cells.get(column,'') or '')
+    return str(cells.get(record['mappings'].get('action'),'') or '')
+
+def print_time_value(value):
+    value=str(value or '').strip()
+    if not value:return ''  # The renderer fills the printing time, once per generated sheet set.
+    match=re.fullmatch(r'(\d{1,2}):(\d{2})\s*(AM|PM)?',value,re.I)
+    if not match:raise ValueError('Choose a valid printing time with hour, minute and AM/PM.')
+    hour,minute,period=int(match[1]),int(match[2]),(match[3] or '').upper()
+    if minute>59 or (period and not 1<=hour<=12) or (not period and not 0<=hour<=23):
+        raise ValueError('Choose a valid printing time.')
+    if not period:period='PM' if hour>=12 else 'AM';hour=hour%12 or 12
+    return f'{hour:02d}:{minute:02d} {period}'
+
 def shared_slip_draft(c, records):
-    rows=[]
+    rows=[];catalog=department_catalog(c)
     for record in records:
-        entry=c.execute("SELECT route FROM events WHERE record_id=? AND route IS NOT NULL ORDER BY id DESC LIMIT 1",(record["id"],)).fetchone()
-        route=json.loads(entry["route"]) if entry else {}
-        cells=record["cells"]; recipients=recipient_destinations(record)
+        entry=c.execute("SELECT route FROM events WHERE record_id=? AND route IS NOT NULL ORDER BY id DESC LIMIT 1",(record['id'],)).fetchone()
+        route=json.loads(entry['route']) if entry else {}
+        cells,mapping=record['cells'],record['mappings'];recipients=slip_offices(record)
+        source_from=next((str(cells.get(h,'') or '') for h in record['columns'] if norm(h)=='from'),'')
+        from_value=source_from or route.get('from','ORD');from_codes=assigned_departments(from_value,catalog)
+        if from_codes:from_value=' / '.join(from_codes)
         for index,recipient in enumerate(recipients):
-            row={"id":record["id"],"version":record["version"],"reference":cells.get("Ref. No.",""),
-                "subject":cells.get("Subject",""),"from":route.get("from","ORD"),"to":recipient,
-                "date":cells.get("Hard Copy Routed") or route.get("date",""),"time":route.get("time",""),
-                "note":cells.get("Action Taken",""),"sign":"","received":""}
-            if len(recipients)>1: row["row_key"]=record["id"]+":"+str(index)
+            reference=str(cells.get(mapping.get('reference'),'') or '')
+            if len(reference)>60:raise ValueError('A source reference is too long for the slip header. Review the worksheet reference mapping before printing.')
+            row={'id':record['id'],'version':record['version'],'reference':reference,
+                'subject':str(cells.get(mapping.get('subject'),'') or ''),'from':from_value,
+                'to':recipient,'date':str(cells.get(mapping.get('hard')) or route.get('date','')),'calendar_date':normalized_date(cells.get(mapping.get('hard')) or route.get('date','')),'time':'',
+                'note':slip_action(record,recipient),'sign':'','received':''}
+            if len(recipients)>1:row['row_key']=record['id']+':'+str(index)
             rows.append(row)
-    return {"subject":records[0]["cells"].get("Subject","")[:200] if len(records)==1 else "SELECTED DOCUMENTS","rows":rows}
+    if len(rows)>200:raise ValueError('This selection has more than 200 routing rows. Print fewer documents or recipients at a time.')
+    return {'subject':str(records[0]['cells'].get(records[0]['mappings'].get('subject'),'') or '')[:200] if len(records)==1 else 'SELECTED DOCUMENTS',
+        'rows':rows,'action_options':[f'{i} - {text}' for i,text in enumerate(ACTIONS,1)]}
 
 def combined_document_rows(c, records, overrides=None):
     from routing import combined_sheet, printed_date
-    draft = shared_slip_draft(c,records)
+    draft=shared_slip_draft(c,records)
     if overrides is not None:
-        if len(draft["rows"]) < 2 or not isinstance(overrides,dict):
-            raise ValueError("Print-only edits are available for multiple documents on a shared slip.")
-        title = overrides.get("subject")
-        if not isinstance(title,str) or not title.strip() or len(title)>200:
-            raise ValueError("Enter a shared slip subject of up to 200 characters.")
-        edits = overrides.get("rows")
-        if not isinstance(edits,list) or len(edits)!=len(draft["rows"]):
-            raise ValueError("Reopen the shared slip editor and review every selected document.")
-        by_id = {row.get("row_key",row.get("id")):row for row in edits if isinstance(row,dict) and isinstance(row.get("id"),str) and isinstance(row.get("row_key",row.get("id")),str)}
-        if len(by_id)!=len(draft["rows"]) or set(by_id)!={r.get("row_key",r["id"]) for r in draft["rows"]}:
-            raise ValueError("The shared slip selection does not match the requested documents.")
-        limits = {"subject":500,"from":120,"to":200,"date":80,"time":80,"note":3000,"sign":120,"received":200}
-        for row in draft["rows"]:
-            edit = by_id[row.get("row_key",row["id"])]
-            if edit.get("id") != row["id"] or edit.get("version") != row["version"]:
-                raise ValueError("A saved document changed. Reopen the printing page to refresh the shared slip.")
-            if set(edit)-set(limits)-{"id","version","row_key"}:
-                raise ValueError("Only the shared slip text fields can be edited. References stay unchanged.")
+        if not isinstance(overrides,dict):raise ValueError('Review the print-only slip details.')
+        title=overrides.get('subject')
+        if not isinstance(title,str) or not title.strip() or len(title)>200:raise ValueError('Enter a slip subject of up to 200 characters.')
+        edits=overrides.get('rows')
+        if not isinstance(edits,list) or not len(draft['rows'])<=len(edits)<=200:raise ValueError('Review every saved routing row and use up to 200 rows per print job.')
+        by_id={row.get('row_key',row.get('id')):row for row in edits if isinstance(row,dict) and isinstance(row.get('id'),str) and isinstance(row.get('row_key',row.get('id')),str)}
+        expected={r.get('row_key',r['id']) for r in draft['rows']}
+        if len(by_id)!=len(edits) or not expected.issubset(by_id):raise ValueError('The slip selection does not match the requested documents.')
+        parents={r['id']:r for r in records}
+        for edit in edits:
+            key=edit.get('row_key',edit['id'])
+            if key in expected:continue
+            parent=parents.get(edit['id'])
+            if not parent or not re.fullmatch(re.escape(edit['id'])+r':extra-[1-9]\d*',key):raise ValueError('An added routing row must use a selected document reference.')
+            draft['rows'].append({'id':parent['id'],'version':parent['version'],'row_key':key,
+                'reference':str(parent['cells'].get(parent['mappings'].get('reference'),'') or ''),
+                'subject':'','from':'ORD','to':'','date':'','time':'','note':'','sign':'','received':''})
+        limits={'subject':500,'from':120,'to':200,'date':80,'time':80,'note':3000,'sign':120,'received':200}
+        for row in draft['rows']:
+            edit=by_id[row.get('row_key',row['id'])]
+            if edit.get('id')!=row['id'] or edit.get('version')!=row['version']:raise ValueError('A saved document changed. Reopen the printing page to refresh the slip.')
+            if set(edit)-set(limits)-{'id','version','row_key'}:raise ValueError('Only print-only slip fields can be edited. References stay unchanged.')
             for key,limit in limits.items():
                 if key in edit:
-                    if not isinstance(edit[key],str) or len(edit[key])>limit:
-                        raise ValueError("The slip field "+key+" exceeds its allowed text length.")
-                    row[key]=edit[key]
-            if not row["subject"].strip():
-                raise ValueError("Each document needs a printable subject.")
-        draft["subject"]=title.strip()
-    rows=[]
-    for index,row in enumerate(draft["rows"],1):
-        rows.append({**row,"from":str(index).zfill(2)+"\n"+row["from"],"date":printed_date(row["date"]),
-                     "note":"\n".join(filter(None,[row["reference"],row["subject"],row["note"]]))})
-    return combined_sheet(ROOT/"templates/routing-slip.docx",rows,draft["subject"])
+                    if not isinstance(edit[key],str) or len(edit[key])>limit:raise ValueError('The slip field '+key+' exceeds its allowed text length.')
+                    if key=='date' and edit[key]:
+                        try:date.fromisoformat(edit[key])
+                        except ValueError:raise ValueError('Choose a valid calendar date for the slip.')
+                    row[key]=print_time_value(edit[key]) if key=='time' else edit[key]
+        draft['subject']=title.strip()
+    rows=[{**row,'date':printed_date(row['date'])} for row in draft['rows']]
+    return combined_sheet(ROOT/'templates/routing-slip.docx',rows,draft['subject'])
 
 def batch_document(c, records, mode, overrides=None):
     if mode == "combined":
@@ -1325,6 +1396,7 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as c:
                 def authorize(ids):
                     try:
+                        if len(ids)>1:prepare_record_batch(c,record_ids=ids)
                         records=[get_record(c,rid) for rid in ids]
                         return all(not r["deleted_at"] and department_access(user,r) for r in records)
                     except ValueError:
@@ -1446,6 +1518,7 @@ class Handler(BaseHTTPRequestHandler):
                 records = [r for r in records if department_access(user, r)]
                 if not records:
                     raise ValueError("No accessible documents to export.")
+                c.commit()  # Release the read snapshot before potentially expensive report conversion.
                 content, mime, name = export_package(records, query.get("format", ["xlsx"])[0], query.get("paper", ["compact"])[0])
                 self.respond(200, content, mime, name)
             else:
@@ -1592,23 +1665,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path in ("/api/export", "/api/print-batch", "/api/print-job", "/api/slip-draft"):
             with connect() as c:
-                records = selected_records(c, user, body.get("ids"), 10000 if path == "/api/export" else 100)
-                if path == "/api/slip-draft":
-                    draft=shared_slip_draft(c,records)
-                    if len(draft["rows"])<2:
-                        raise ValueError("Select multiple documents or a document with multiple recipients.")
-                    self.respond(200,draft)
-                    return
-                if path in ("/api/print-batch", "/api/print-job"):
-                    content = render_slip_pdf(batch_document(c, records, str(body.get("mode", "combined")),body.get("draft")))
-                    if path == "/api/print-job":
-                        from print_jobs import create
-                        self.respond(200,create(content,user["id"],[r["id"] for r in records]))
-                    else:
-                        self.respond(200, content, "application/pdf", "NCSC-Routing-Slips.pdf", inline=True)
-                else:
-                    content, mime, name = export_package(records, str(body.get("format", "xlsx")), str(body.get("paper", "compact")))
-                    self.respond(200, content, mime, name)
+                records=selected_records(c,user,body.get('ids'),10000 if path=='/api/export' else 100)
+                if path=='/api/slip-draft':
+                    self.respond(200,shared_slip_draft(c,records));return
+                document=batch_document(c,records,str(body.get('mode','combined')),body.get('draft')) if path in ('/api/print-batch','/api/print-job') else None
+            # Conversion runs without holding a database snapshot or a write-blocking read lock.
+            if document is not None:
+                content=render_slip_pdf(document)
+                if path=='/api/print-job':
+                    from print_jobs import create
+                    self.respond(200,create(content,user['id'],[r['id'] for r in records]))
+                else:self.respond(200,content,'application/pdf','NCSC-Routing-Slips.pdf',inline=True)
+            else:
+                content,mime,name=export_package(records,str(body.get('format','xlsx')),str(body.get('paper','compact')))
+                self.respond(200,content,mime,name)
             return
         with self.write_transaction() as c:
             if path == "/api/acknowledge":
@@ -1717,6 +1787,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not preserved and not cells["Ref. No."]:
                             cells["Ref. No."] = next_reference(c)
                         c.execute("INSERT INTO records(id,collection_id,cells,version,created,internal_direction) VALUES(?,?,?,?,?,?)", (rid, cid, json.dumps(cells), 1, now(),dataset.get('internal_direction','')))
+                        observe_reference(c,cells.get(mappings.get('reference'),''))
                         event(c, rid, user, "Imported from " + metadata["name"])
                     fid = uuid.uuid4().hex
                     c.execute("INSERT INTO files(id,record_id,collection_id,name,path,kind) VALUES(?,?,?,?,?,?)", (fid, None, cid, metadata["name"], token + ".pending", "Original import"))
@@ -1759,6 +1830,7 @@ class Handler(BaseHTTPRequestHandler):
                     cells = {h: cells[h] if h in allowed else r["cells"].get(h, "") for h in r["columns"]}
                 if not r['preserve_source']:
                     cells["Ref. No."] = r["cells"].get("Ref. No.") or next_reference(c)
+                observe_reference(c,cells.get(r['mappings'].get('reference'),''))
                 old_assigned = r["cells"].get(r["mappings"].get("assigned"), "")
                 new_assigned = cells.get(r["mappings"].get("assigned"), "")
                 status_column = r["mappings"].get("status")
@@ -1768,7 +1840,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(comment,str) or len(comment)>20000:
                     raise ValueError("Enter comments of up to 20,000 characters.")
                 if comment != r["comment_text"] and not (r["comment_text"] or
-                    canonical_status(r["cells"].get(status_column,"")) == "For Comment" or cells.get(status_column) == "For Comment"):
+                    canonical_status(r["cells"].get(status_column,"")) == "For Comment" or canonical_status(cells.get(status_column,"")) == "For Comment"):
                     raise ValueError("Set the document to For Comment before entering comments.")
                 groups = r["assignments"]
                 if role_editor(user):
@@ -1829,6 +1901,9 @@ class Handler(BaseHTTPRequestHandler):
                             if match:numbers.append(int(match[1]))
                         cells[subject]='TRAVEL ORDER NO. '+month+'-'+str(max(numbers,default=0)+1).zfill(2)
                     if not cells[subject].strip():raise ValueError('Enter a document subject.')
+                    if mapping.get('reference'):
+                        if not cells[mapping['reference']].strip():cells[mapping['reference']]=next_reference(c,item.get('reference_prefix'))
+                        else:observe_reference(c,cells[mapping['reference']])
                     cid=body.get('collection')
                     existing=c.execute('SELECT * FROM collections WHERE id=?',(cid,)).fetchone()
                     if existing and existing['register_key']!=item['key']:raise ValueError('Worksheet does not match the selected register.')
@@ -1912,6 +1987,7 @@ class Handler(BaseHTTPRequestHandler):
                 reference = mapping.get("reference")
                 if reference:
                     cells[reference] = next_reference(c)
+                observe_reference(c,cells.get(mapping.get('reference'),''))
                 assigned = cells.get(mapping.get("assigned"), "")
                 status_column = mapping.get("status")
                 if status_column:
@@ -2159,10 +2235,12 @@ class Handler(BaseHTTPRequestHandler):
                 records = c.execute("SELECT id,cells FROM records WHERE collection_id=?", (col["id"],)).fetchall()
                 raw_cells = [json.loads(row["cells"]) for row in records]
                 headers, normalized = normalize_table(columns, [[cells.get(h,"") for h in columns] for cells in raw_cells], mappings)
+                normalized_mapping = automatic_mapping(headers)
                 for row,cells in zip(records,normalized):
+                    observe_reference(c,cells.get(normalized_mapping.get('reference'),''))
                     c.execute("UPDATE records SET cells=?,version=version+1 WHERE id=?", (json.dumps(cells),row["id"]))
                 c.execute("UPDATE collections SET columns=?,mappings=? WHERE id=?",
-                          (json.dumps(headers),json.dumps(automatic_mapping(headers)),col["id"]))
+                          (json.dumps(headers),json.dumps(normalized_mapping),col["id"]))
                 self.respond(200, {"ok": True})
             elif path == "/api/users":
                 if user["role"] != "admin":

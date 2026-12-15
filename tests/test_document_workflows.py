@@ -372,7 +372,7 @@ class DepartmentAndBatchTests(unittest.TestCase):
         self.assertEqual(len(draft['rows']),2)
         self.assertEqual(len({r['row_key'] for r in draft['rows']}),2)
         for index,row in enumerate(draft['rows']):
-            row.pop('reference');row.update(date='2026-12-0'+str(index+1),time=['08:15 AM','02:45 PM'][index])
+            row.pop('reference');row.pop('calendar_date',None);row.update(date='2026-12-0'+str(index+1),time=['08:15 AM','02:45 PM'][index])
         with self.app.connect() as c:
             record=self.app.get_record(c,rid)
             raw=self.app.batch_document(c,[record],'combined',draft)
@@ -380,7 +380,7 @@ class DepartmentAndBatchTests(unittest.TestCase):
         for raw_file in [raw,direct]:
             with ZipFile(io.BytesIO(raw_file)) as z:
                 xml=z.read('word/document.xml').decode()
-                self.assertIn('fixture.ops',xml);self.assertIn('fixture.afs',xml)
+                self.assertFalse('fixture.ops' in xml);self.assertFalse('fixture.afs' in xml);self.assertTrue('OPS' in xml and 'AFS' in xml)
         with ZipFile(io.BytesIO(raw)) as z:
             xml=z.read('word/document.xml').decode();self.assertIn('08:15 AM',xml);self.assertIn('02:45 PM',xml)
         self.assertEqual(self.record(rid)['cells'],original['cells'])
@@ -397,14 +397,14 @@ class DepartmentAndBatchTests(unittest.TestCase):
         draft = self.admin.request('/api/slip-draft',{'ids':ids})
         draft['subject']='Combined subject for printing'
         for i,row in enumerate(draft['rows']):
-            row.pop('reference')
+            row.pop('reference');row.pop('calendar_date',None)
             row.update(subject='Print subject '+str(i),date='2026-11-27',time='09:30 AM',note='Print-only note')
         with self.app.connect() as c:
             output=self.app.batch_document(c,[self.app.get_record(c,rid) for rid in ids],'combined',draft)
         with ZipFile(io.BytesIO(output)) as archive:
             xml=archive.read('word/document.xml').decode()
             self.assertIn('Combined subject for printing',xml)
-            self.assertIn('Print subject 0',xml)
+            self.assertFalse('Print subject 0' in xml);self.assertTrue('Print-only note' in xml)
             self.assertIn('09:30 AM',xml)
             for original in originals:self.assertIn(original['cells']['Ref. No.'],xml)
         for rid,original in zip(ids,originals):
@@ -580,7 +580,7 @@ class DepartmentAndBatchTests(unittest.TestCase):
                     self.assertNotIn('Do not print requested action',text)
                     for table in root.findall('w:body/w:tbl',NS)[1::2]:
                         for row in table.findall('w:tr',NS)[2:]:
-                            self.assertEqual(row.find('w:trPr/w:trHeight',NS).get(W+'hRule'),'atLeast')
+                            self.assertEqual(row.find('w:trPr/w:trHeight',NS).get(W+'hRule'),'exact')
                             for cell in row.findall('w:tc',NS):
                                 self.assertEqual(cell.find('w:p/w:pPr/w:jc',NS).get(W+'val'),'center')
                                 self.assertEqual(cell.find('w:tcPr/w:vAlign',NS).get(W+'val'),'center')

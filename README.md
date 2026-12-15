@@ -5,6 +5,42 @@ Python document routing and tracking for NCSC Regional Office I. The starting
 source is the `NCSC_RO1.zip` supplied on 24 November 2026. Existing document
 flows, NCSC assets, routing-slip template and sample files are retained.
 
+## Experiment — Worksheet controls and complete routing slips (0.8.0)
+
+The sidebar identity stays fixed while its navigation scrolls. Divisions open in
+stages: division, Internal / External, then Incoming / Outgoing / Travel Orders
+or the original external worksheets. Existing division/filter context and private
+recipient access remain in effect. The larger three-line document menu uses the
+same neutral item styling for Print slip, Download and Edit document.
+
+Staff and administrator Status dropdowns follow the selected worksheet's original
+Excel validation list, including its original capitalization. Other / Specify
+retains imported or custom values. New references use a separate, atomic yearly
+sequence for each document prefix, for example `RO1-OO-2026-00001`. Existing
+references are reserved and retained exactly. CL, CF, MC, OUT and JA are the
+approved initial defaults for Communication Letter, Copy Furnished, Memorandum
+Circular, Outgoing and Job Application. Worksheets without a reference column do
+not gain an invented one; monthly Travel Order numbering remains separate.
+
+Print slip offers Ready to print or Edit slip for one or several documents.
+The editor uses calendar dates, hour/minute controls and AM/PM. Leaving a time
+blank uses the printing time; explicit times remain unchanged on reprint. Each
+printout retains all eleven routing rows from the original template, with blank
+rows available for handwriting. Continuations repeat the complete grid and action
+legend. DRN contains actual references. Office fields use codes without appended
+personnel names or numbered suffixes. Action Taken, with the nine official choices
+and Other / Specify, fills Notes / Remarks / Actions instead of per-row subjects.
+All slip edits are print-only and retain record version/access checks.
+
+Slip editing renders ten rows per page and supports up to 200 routing entries
+per request; unusually long content continues at the existing font size. Requests
+over the safe layout limits show an explanatory message. Print preparation loads
+selected records in batches and releases the database before file conversion.
+The 50-row document paging and existing large-list safeguards remain in place.
+Validation uses isolated fictional fixtures, all 23 worksheet profiles, actual
+PDF conversion and a 10,000-record workload. The installer is version 0.8.0 and is
+rebuilt by the Windows workflow; use its artifact only after the run succeeds.
+
 ## Experiment — Guided New Document (0.7.0)
 
 New Document uses the approved Guided Entry layout within the existing sidebar
@@ -181,7 +217,7 @@ and Cancel edit remain directly available.
 - A single subject with multiple recipients can use independent routing rows on
   the original slip. Review each row's date/time before printing; these edits do
   not overwrite saved records. Existing single-recipient documents remain supported.
-- Document menus sit at the lower right in View and upper right in Edit. Save
+- Document menus sit at the upper right below the banner in View and upper right in Edit. Save
   changes and Cancel edit stay outside the menu; the header X closes the dialog.
 - Individual staff logins, personal/shared document access and grouped accounts.
 - Persistent division registration and permanent archived-login removal that
@@ -198,7 +234,7 @@ and Cancel edit remain directly available.
 - Drag-and-drop source import and multiple supporting-file uploads.
 - Centered 10 pt routing entries, Action Taken remarks, and bounded preview/print caches.
 - Division dashboard summaries and six status counters with matching filters.
-- Sequential yearly references in the format `RO1-MEMO-YYYY-00001`.
+- Sequential yearly references in the format `RO1-{document prefix}-YYYY-00001`.
 - Divisions sidebar folders with document counts; optional staff assignment
   filtered by the selected division and validated by the host.
 - Adaptive Excel / CSV and document imports, including saved email intake.
@@ -209,8 +245,9 @@ and Cancel edit remain directly available.
   including print-only text editing before printing a shared multi-document slip.
 - Bulk source selection/deletion, filtered Select all, batch restoration and
   administrator-only permanent deletion with confirmation and version checks.
-- Status choices: For routing, Received, Pending, Ongoing, Completed, For Comment,
-  For Signature and Other / specify. Password changes verify the generated
+- Worksheet Status choices follow their original Excel lists; generic records use
+  For routing, Received, Pending, Ongoing, Completed, For Comment, For Signature
+  and Other / Specify. Password changes verify the generated
   recovery code and display a replacement code after success.
 - SQLite database and supporting files stored together in a local `data` folder.
 
