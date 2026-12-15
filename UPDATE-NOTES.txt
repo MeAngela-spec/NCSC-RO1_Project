@@ -10,6 +10,8 @@
 - Batched request-local database reads replace per-record list queries. Compact
   payloads reuse worksheet metadata. Lists render 50 entries per page and search,
   counts, exports and Select all matching retain the entire matching set.
+- Combined registers map equivalent worksheet headings into one populated display
+  column while preserving the original saved headings, dates and source values.
 - Dropdown result rendering is bounded; typing searches the full option list.
 - Validation uses temporary fictional fixtures, including a 10,000-record workload.
   Login, sidebar/header, official seal, printed templates and account design stay

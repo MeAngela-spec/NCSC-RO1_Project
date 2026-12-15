@@ -404,9 +404,11 @@ function emptyMarkup(deleted = false) {
       'Import your existing Excel matrix or an incoming document. Review the rows, then start tracking and routing.') +
     '</p>' + (!deleted && editor() ? button('Import your first file', 'import', 'primary', 'upload') : '') + '</div>';
 }
+const columnRole = {'Hard Copy Routed':'hard','Ref. No.':'reference','Subject':'subject','Assigned to':'assigned','Requested Actions':'action','Status':'status'};
+const columnOf = (record,column) => Object.hasOwn(record.cells,column)?column:(record.mappings[columnRole[column]]||column);
 function compareDates(a,b) {
   const key=state.sortColumn;
-  const av=(key?a.date_values?.[key]:a.sort_date)||'9999-12-31',bv=(key?b.date_values?.[key]:b.sort_date)||'9999-12-31';
+  const av=(key?a.date_values?.[columnOf(a,key)]:a.sort_date)||'9999-12-31',bv=(key?b.date_values?.[columnOf(b,key)]:b.sort_date)||'9999-12-31';
   return av.localeCompare(bv)||String(a.created||'').localeCompare(b.created||'')||subjectOf(a).localeCompare(subjectOf(b),undefined,{numeric:true});
 }
 function filteredRows() {
@@ -429,7 +431,10 @@ function shownColumns() {
   const rows = (state.page === 'deleted' ? state.deleted : state.rows).filter(inRegister);
   const schemas=[...new Map(rows.map(r=>[r.collection_id,r.columns])).values()].flat();
   if(template)return ['No.',...[...new Set((rows.length?schemas:template.columns).filter(c=>!isRowNumber(c)))]];
-  return ['No.',...standard,...[...new Set(schemas.filter(c=>!standard.includes(c) && !isRowNumber(c)))].sort((a,b)=>a.localeCompare(b))];
+  const layouts=[...new Map(rows.map(r=>[r.collection_id,r])).values()];
+  const core=rows.length?standard.filter(c=>layouts.some(r=>r.columns.includes(columnOf(r,c)))):standard;
+  const extras=layouts.flatMap(r=>r.columns.filter(c=>!isRowNumber(c)&&!standard.includes(c)&&!Object.values(r.mappings).includes(c)));
+  return ['No.',...core,...[...new Set(extras)].sort((a,b)=>a.localeCompare(b))];
 }
 function renderDocuments() {
   const deleted = state.page === 'deleted';
@@ -503,9 +508,9 @@ function drawRows() {
     previousMonth=month;
     return heading+'<tr class="'+(selection.has(r.id)?'selected-row':'')+'" '+(picking?'data-select-row="'+r.id+'" tabindex="0" aria-selected="'+selection.has(r.id)+'"':'')+'>'+
     '<td class="row-number-cell"><span class="row-number '+(selection.has(r.id)?'picked':'')+'">'+esc(rowNumber(r,index))+'</span></td>'+
-    fields.map(column => '<td'+(isMovColumn(column)?' class="mov-cell"':column===r.mappings.subject?' class="cell-subject"':column===r.mappings.reference?' class="ref"':'')+'>'+
-      (isMovColumn(column)?movMarkup(r,column):column===r.mappings.status?pill(r.preserve_source?mapped(r,'status'):statusOf(r)):column===r.mappings.assigned?esc(r.cells[column]||'')+((r.assigned_personnel?.length||r.assigned_staff)?'<small class="assigned-person">'+esc((r.assigned_personnel||[r.assigned_staff]).map(p=>p.name).join(', '))+'</small>':''):
-       column===r.mappings.subject?'<div class="document-subject">'+newBadge(r)+( !deleted&&!picking?'<button class="subject-link" data-record="'+r.id+'">'+esc(r.cells[column]||'')+'</button>':esc(r.cells[column]||''))+'</div>':esc(r.cells[column]||''))+'</td>').join('')+
+    fields.map(column => {const actual=columnOf(r,column);return '<td'+(isMovColumn(column)?' class="mov-cell"':actual===r.mappings.subject?' class="cell-subject"':actual===r.mappings.reference?' class="ref"':'')+'>'+
+      (isMovColumn(column)?movMarkup(r,actual):actual===r.mappings.status?pill(r.preserve_source?mapped(r,'status'):statusOf(r)):actual===r.mappings.assigned?esc(r.cells[actual]||'')+((r.assigned_personnel?.length||r.assigned_staff)?'<small class="assigned-person">'+esc((r.assigned_personnel||[r.assigned_staff]).map(p=>p.name).join(', '))+'</small>':''):
+       actual===r.mappings.subject?'<div class="document-subject">'+newBadge(r)+( !deleted&&!picking?'<button class="subject-link" data-record="'+r.id+'">'+esc(r.cells[actual]||'')+'</button>':esc(r.cells[actual]||''))+'</div>':esc(r.cells[actual]||''))+'</td>';}).join('')+
     '<td class="action-cell">'+(picking?'<span class="row-prompt">'+(selection.has(r.id)?'Selected':'Click row to select')+'</span>':deleted?'<div class="row-actions"><button class="btn edit-button" data-restore="'+r.id+'">Restore</button>'+(state.user.role==='admin'?'<button class="btn danger" data-purge-record="'+r.id+'" title="Delete permanently">Delete</button>':'')+'</div>':
       '<div class="row-actions"><button class="btn view-button" data-record="'+r.id+'" aria-label="View '+esc(refOf(r))+'">View</button>'+(state.user.role!=='viewer'?'<button class="btn edit-button" data-edit-record="'+r.id+'" aria-label="Edit '+esc(refOf(r))+'">Edit</button>':'')+'</div>')+'</td></tr>';}).join('') ||
     '<tr><td colspan="'+(fields.length+2)+'"><div class="empty"><h2>No matching documents</h2><p>Try another search or clear the filters.</p></div></td></tr>';
@@ -759,7 +764,7 @@ async function viewEvidence(entry) {
 function cellExport(record,column,index = 0) {
   if (column === 'No.') return rowNumber(record,index);
   if (['MOV 1','MOV 2'].includes(column)) return (record.movs?.[column] || []).map(entry=>entry.name).join('\n');
-  return record.cells[column] || '';
+  return record.cells[columnOf(record,column)] || '';
 }
 /* Document details */
 function safeLinks(text) {

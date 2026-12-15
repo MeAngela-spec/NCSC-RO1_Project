@@ -26,7 +26,9 @@ metadata. Document, Deleted Documents and imported-source lists render at most
 50 entries per page; counts, search, date filters, exports and Select all matching
 still cover the full matching set. Dropdown results render up to 150 choices at
 a time, with search across every option. No records are deleted or sampled by
-these display limits. Supporting SQLite indexes are added during normal startup.
+these display limits. Combined lists resolve equivalent Internal/External
+headings (for example SUBJECT and Subject) into one populated display column
+without renaming saved source fields. Supporting SQLite indexes are added during normal startup.
 
 Validation includes every worksheet's exact saved fields, receipt/privacy parity,
 source retention/retry, and an isolated 10,000-document workload. These checks
