@@ -5,6 +5,36 @@ Python document routing and tracking for NCSC Regional Office I. The starting
 source is the `NCSC_RO1.zip` supplied on 24 November 2026. Existing document
 flows, NCSC assets, routing-slip template and sample files are retained.
 
+## Experiment — Daily dashboard and Action Center (0.9.0)
+
+The six existing dashboard cards show distinct documents received, registered,
+forwarded, acknowledged, updated and completed during the selected activity day
+(default: today, Philippine time). Open any card to see the authorized matching
+documents, separated by Internal / External and worksheet, 25 per page. A
+document may appear in more than one activity card. Registered counts explicit
+registration events, not bulk imports. Received requires an explicit Date
+Received; an external Hard Copy Routed field alone is not a physical receipt.
+Completed uses the newly recorded status transition, never an invented
+historical completion date.
+
+Action Center replaces the old unfiltered Work Queue. Action Items show current
+classification, routing, acknowledgement and due-date tasks for records
+administrators; staff see their own and shared assignments and follow-ups;
+viewers have deadline monitoring only. Deadline monitoring uses explicit due
+dates through seven days ahead, including overdue records. Recent Activity shows
+up to ten relevant events on the selected office date. Existing Year and Date
+filters still apply to the register overview; the activity cards independently
+use the selected date and the Action Items always represent current tasks.
+
+The dashboard gets aggregate counts and bounded results from a lean, batched
+snapshot instead of downloading the full active and deleted registers, including
+their attachments and sources. The existing register loads on navigation.
+Original branding, login, register/worksheet panels, data, document routing and
+print flows are retained. A small desktop-only outer inset aligns the sidebar
+and workspace. The Windows installer version is 0.9.0; the Windows workflow
+rebuilds it on Experiment pushes. Use the installer artifact only after the
+workflow succeeds.
+
 ## Experiment — Worksheet controls and complete routing slips (0.8.0)
 
 The sidebar identity stays fixed while its navigation scrolls. Divisions open in

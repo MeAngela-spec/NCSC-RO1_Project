@@ -1,3 +1,11 @@
+EXPERIMENT 0.9.0 — Dashboard activity and Action Center
+- Daily distinct-document activities (office date, or selected date); click to see paginated records with Internal/External and worksheet.
+- Received requires explicit Date Received; Hard Copy Routed is not assumed to be receipt. Registered excludes bulk imports; completion uses recorded status transitions from this version onward.
+- Action Center shows current tasks by role (deadlines through the next seven days), separate from selected historical dates. Recent Activity shows up to ten recorded events on the selected day.
+- Dashboard requests only counts and bounded previews. Full register data loads when entering register workflows. Existing document data, login, printing and branding are preserved.
+- Inset desktop workspace frame; no change to mobile layout or login.
+- Windows installer is produced by the existing Experiment push workflow.
+
 15 DECEMBER 2026 - 0.8.0 - EXPERIMENT: WORKSHEET CONTROLS AND COMPLETE SLIPS
 
 - Fixed sidebar logo/title with an independently scrolling navigation area.

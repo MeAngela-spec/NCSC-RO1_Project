@@ -23,7 +23,7 @@ import time
 import urllib.parse
 import uuid
 import ipaddress
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from datetime import datetime as DateParser
 from contextlib import contextmanager
 from email.parser import BytesParser
@@ -1031,6 +1031,137 @@ def department_access(user, record):
     return user["id"] in record.get("assigned_user_ids", [record["assigned_user_id"]]) or user["department"].upper() in record.get(
         "shared_divisions", record["departments"] if record["assigned_user_id"] is None else [])
 
+# Dashboard uses a lean snapshot: no attachment, source, full-history, or deleted
+# record hydration. Only aggregate counts and bounded, authorized previews leave
+# the server. The document register and its original filtering remain unchanged.
+DASHBOARD_METRICS = ("received", "registered", "forwarded", "acknowledged", "updated", "completed")
+OFFICE_TZ = timezone(timedelta(hours=8))
+
+def dashboard_event(message):
+    if message == "Document Registered": return "registered"
+    if message == "Routed record": return "forwarded"
+    if message == "Document acknowledged" or message.startswith(("Document acknowledged for ", "Individual acknowledgement recorded (")): return "acknowledged"
+    if message == "Updated record": return "updated"
+    if message == "Document completed": return "completed"
+    if message.startswith("Imported from "): return "imported"
+    if message.startswith(("Register classification: ", "Division assignments automatically classified")): return "classified"
+    return None
+
+def dashboard_snapshot(c, user, day="", year="", metric="", page=1):
+    today = datetime.now(OFFICE_TZ).date()
+    selected = date.fromisoformat(day) if day else today
+    if year and not re.fullmatch(r"\d{4}",year): raise ValueError("Invalid year.")
+    if page < 1: raise ValueError("Invalid page.")
+    if not c.in_transaction: c.execute("BEGIN")
+    catalog = department_catalog(c)
+    schemas = {}
+    # Scope from the same legacy/explicit assignment rules as get_record.
+    personal = set(tuple(row) for row in c.execute("SELECT record_id,routing_revision,user_id FROM acknowledgements"))
+    shared = set(tuple(row) for row in c.execute("SELECT record_id,routing_revision,UPPER(department) FROM department_acknowledgements"))
+    summaries = {key:set() for key in DASHBOARD_METRICS}
+    action_keys = ("classification","routing","unacknowledged","deadlines") if role_editor(user) else (
+        ("my_unacknowledged","followups","deadlines") if user["role"]=="staff" else ("deadlines",))
+    actions = {key:set() for key in action_keys}
+    result = dict(day=selected.isoformat(), today=today.isoformat(), years=[], total=0, classification=0,
+                  kinds={}, registers={}, divisions={}, unclassified_divisions=[], inboxes={}, metrics={}, actions={}, recent=[])
+    records, years, unknown_divisions, activity_scope = {}, set(), set(), set()
+    inboxes = {key:dict(total=0,new=0,pending=0,completed=0,rows=[]) for key in ("personal","department","interdivision")}
+    # Stream the narrow projection instead of materializing full records.
+    for row in c.execute("""SELECT r.id,r.collection_id,r.cells,r.created,r.assigned_user_id,
+        r.assignments,r.pending_assignments,r.routing_revision,r.internal_direction,r.register_override,
+        c.register_key,c.name collection_name,c.mappings
+        FROM records r JOIN collections c ON c.id=r.collection_id
+        WHERE r.deleted_at IS NULL ORDER BY r.created DESC,r.id DESC"""):
+        r=dict(row); cells=json.loads(r["cells"]); r["cells"]=cells
+        if r["collection_id"] not in schemas: schemas[r["collection_id"]]=json.loads(r["mappings"])
+        mapping=schemas[r["collection_id"]]; r["mappings"]=mapping
+        get=lambda key: str(cells.get(mapping.get(key),"") or "").strip()
+        groups=json.loads(r["assignments"]) if r["assignments"] is not None else [
+            {"division":code,"user_ids":[r["assigned_user_id"]] if r["assigned_user_id"] is not None else []}
+            for code in assigned_departments(get("assigned"),catalog)]
+        r["departments"]=list(dict.fromkeys(g["division"] for g in groups))
+        r["assigned_user_ids"]=list(dict.fromkeys(uid for g in groups for uid in g["user_ids"]))
+        r["shared_divisions"]=[g["division"] for g in groups if not g["user_ids"]]
+        if not department_access(user,r): continue
+        r["register_key"]=r["register_override"] or r["register_key"]
+        template=definition(r["register_key"])
+        kind=template["kind"] if template else "external"
+        direction=r["internal_direction"] or "unclassified"
+        travel=re.search(r"(20\d{2})-(\d{2})-(\d+)",get("subject")) if template and template["travel"] else None
+        r["travel_month"]=travel[1]+"-"+travel[2] if travel else ""
+        record_year_value=record_year(r)
+        if record_year_value: years.add(record_year_value)
+        in_period=(not year or year==record_year_value) and (not day or record_date(r)==day)
+        status=("" if template and not get("status") else canonical_status(get("status")))
+        pending=bool(json.loads(r["pending_assignments"]))
+        unknown=r["register_key"]=="internal-1" and not r["internal_direction"]
+        needs_classification=pending or not groups or unknown
+        key=(r["id"],r["routing_revision"]); dept=user["department"].upper()
+        mine=user["id"] in r["assigned_user_ids"]
+        division=dept in r["shared_divisions"]
+        new=(mine or division) and not ((key+(dept,) in shared) if division else (key+(user["id"],) in personal))
+        deadline=min((d for h,v in cells.items() if norm(h) in ("deadline","duedate","datesdue","targetdate") and (d:=normalized_date(v))),default="")
+        # A routed date is not evidence of physical receipt. Do not guess blank dates.
+        received=next((d for h,v in cells.items() if norm(h)=="datereceived" and (d:=normalized_date(v))),"")
+        subject=get("subject") or "Untitled document"
+        item=dict(id=r["id"],subject=subject,reference=get("reference") or r["id"][:8].upper(),
+                  kind=kind.title(),worksheet=template["name"] if template else r["collection_name"],
+                  direction=direction.title() if r["register_key"]=="internal-1" else "",
+                  status=status,deadline=deadline,is_new=bool(new and user["role"]=="staff"))
+        rid=r["id"]; records[rid]=item
+        if unknown:
+            unknown_divisions.update(r["departments"]); unknown_divisions.add("")
+        if needs_classification: result["classification"]+=1
+        if in_period:
+            result["total"]+=1
+            def inc(bucket,k): bucket[k]=bucket.get(k,0)+1
+            inc(result["kinds"],kind)
+            inc(result["registers"],r["register_key"] or "")
+            if r["register_key"]=="internal-1": inc(result["registers"],"internal-1:"+direction)
+            for group in r["departments"] or ["__unassigned__"]: inc(result["divisions"],group)
+            if user["role"]=="staff":
+                for name,belongs in (("personal",mine),("department",division),("interdivision",len(r["departments"])>1)):
+                    if belongs:
+                        bucket=inboxes[name]; bucket["total"]+=1
+                        bucket["new"]+=int(new);bucket["pending"]+=int(status=="Pending");bucket["completed"]+=int(status=="Completed")
+                        if len(bucket["rows"])<5: bucket["rows"].append(item)
+        if user["role"]!="staff" or mine or division:
+            activity_scope.add(rid)
+            if received==selected.isoformat(): summaries["received"].add(rid)
+        if role_editor(user):
+            if status!="Completed" and (pending or unknown or (not groups and not (get("status") and status=="For routing"))): actions["classification"].add(rid)
+            if not pending and not unknown and not groups and get("status") and status=="For routing":
+                actions["routing"].add(rid)
+            if status!="Completed" and any(
+                any(key+(uid,) not in personal for uid in g["user_ids"]) if g["user_ids"]
+                else key+(g["division"].upper(),) not in shared for g in groups):
+                actions["unacknowledged"].add(rid)
+        elif user["role"]=="staff":
+            if new and status!="Completed": actions["my_unacknowledged"].add(rid)
+            if (mine or division) and status in ("Pending","Ongoing","For Comment","For Signature"):
+                actions["followups"].add(rid)
+        if deadline and deadline<=(today+timedelta(days=7)).isoformat() and status!="Completed" and (user["role"]!="staff" or mine or division):
+            actions["deadlines"].add(rid)
+    # Office calendar day, including offset-bearing historic timestamps.
+    for row in c.execute("SELECT record_id,at,message FROM events WHERE date(at,'+8 hours')=? ORDER BY id DESC",(selected.isoformat(),)):
+        rid=row["record_id"]; event_type=dashboard_event(row["message"])
+        if rid not in activity_scope or not event_type: continue
+        if event_type in summaries: summaries[event_type].add(rid)
+        if len(result["recent"])<10:
+            result["recent"].append(dict(records[rid],activity=event_type,at=row["at"]))
+    result.update(years=sorted(years),unclassified_divisions=sorted(unknown_divisions),inboxes=inboxes,
+                  metrics={k:len(v) for k,v in summaries.items()},actions={k:len(v) for k,v in actions.items()})
+    if metric:
+        matches={**summaries,**actions}
+        if metric not in matches: raise ValueError("Unknown or unavailable dashboard group.")
+        ids=matches[metric]
+        # Keep count and rows in the same request snapshot; stable order and bounded page.
+        ordered=[r for rid,r in records.items() if rid in ids]
+        if metric=="deadlines": ordered.sort(key=lambda r:(r["deadline"],r["id"]))
+        return dict(day=result["day"],total=len(ordered),page=page,page_size=25,rows=ordered[(page-1)*25:page*25])
+    return result
+
+
 PRINT_LOCK = threading.Lock()
 
 def filled_docx(record, events):
@@ -1416,7 +1547,10 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(200,(folder/entry["path"]).read_bytes(),"application/octet-stream",entry["name"])
             return
         with connect() as c:
-            if path == '/api/register-catalog':
+            if path == "/api/dashboard":
+                self.respond(200,dashboard_snapshot(c,user,query.get("day",[""])[0],query.get("year",[""])[0],
+                    query.get("metric",[""])[0],int(query.get("page",["1"])[0])))
+            elif path == '/api/register-catalog':
                 self.respond(200, CATALOG)
             elif path == "/api/collections":
                 batch=prepare_record_batch(c);counts={}
@@ -1862,6 +1996,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('Choose recipients before resolving pending assignments.')
                     c.execute("UPDATE records SET pending_assignments='[]' WHERE id=?",(r['id'],))
                 event(c, r["id"], user, "Updated record")
+                if status_column and canonical_status(cells.get(status_column,""))=="Completed" and canonical_status(r["cells"].get(status_column,""))!="Completed":
+                    event(c,r["id"],user,"Document completed")
                 if comment != r["comment_text"]:
                     event(c,r["id"],user,"Comments updated: " + (comment or "[cleared]"))
                 if groups != r["assignments"]:
@@ -1931,6 +2067,8 @@ class Handler(BaseHTTPRequestHandler):
                         (json.dumps(cells),json.dumps(groups),legacy_assignee(groups),comment,rid))
                     attach_draft_source(c,user,rid,body)
                     event(c,rid,user,'Document Registered')
+                    if groups:
+                        event(c,rid,user,"Routed record")
                     self.respond(200,{'id':rid,'collection':cid})
                     return
                 source_token=body.get("source_token")

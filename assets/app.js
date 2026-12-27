@@ -73,11 +73,11 @@ const inInbox = (record,scope=state.inboxScope) => scope==='classification' ? Bo
 const newBadge = record => record.is_new ? '<span class="new-badge">New</span>' : '';
 const inPeriod = record => (!state.year || String(record.year||String(record.created||'').slice(0,4))===state.year) && (!state.date || record.routed_date===state.date);
 function yearFilter() {
-  const years=[...new Set([...state.rows,...state.deleted].map(r=>String(r.year||String(r.created||'').slice(0,4))).concat(state.year).filter(v=>/^\d{4}$/.test(v)))].sort();
-  return '<label class="year-filter" title="Reference-number year; otherwise routed date or registration year"><span>Year</span><select data-year-filter aria-label="Filter record year">'+opts([['','All years'],...years],state.year)+'</select></label>';
+  const years=[...new Set((state.page==='dashboard'?(state.dashboard?.years||[]):[...state.rows,...state.deleted].map(r=>String(r.year||String(r.created||'').slice(0,4)))).concat(state.year).filter(v=>/^\d{4}$/.test(v)))].sort();
+  return '<label class="year-filter" title="Reference-number year; otherwise routed date or registration year. On Dashboard, Year filters register overview, not daily activity or current tasks."><span>Year</span><select data-year-filter aria-label="Filter record year">'+opts([['','All years'],...years],state.year)+'</select></label>';
 }
 function dateFilter() {
-  return '<label class="date-filter" title="Hard Copy Routed; registration date is used when that field is blank"><span>Date</span><input type="date" data-date-filter aria-label="Filter routed date" value="'+esc(state.date)+'"></label>';
+  return '<label class="date-filter" title="On Dashboard: activity day (blank means today); register overview uses routed date. On register: Hard Copy Routed, falling back to registration date."><span>Date</span><input type="date" data-date-filter aria-label="Filter routed date" value="'+esc(state.date)+'"></label>';
 }
 function commentField(value,editable,status) {
   return '<section class="comment-section full" data-comment-section '+(status!=='For Comment'&&!value?'hidden':'')+'><label><span class="field-label">Comments / recommendations</span>'+
@@ -168,14 +168,26 @@ function showError(error) {
     el.textContent = error.message;
   } else toast(error.message);
 }
+function dashboardQuery(extra={}){
+  return new URLSearchParams({day:state.date,year:state.year,...extra}).toString();
+}
+async function loadDashboardData(){
+  const key=dashboardQuery(), user=state.user?.id, csrf=state.csrf;
+  const data=await api('/api/dashboard?'+key);
+  if(state.user?.id===user && state.csrf===csrf && dashboardQuery()===key){
+    state.dashboard=data;state.dashboardKey=key;
+  }
+}
 async function loadData() {
+  const user=state.user?.id, csrf=state.csrf;
   clearEvidenceCache();
   const [collections,rows,departmentList,directory,deleted,catalog] = await Promise.all([
     api('/api/collections'), api('/api/register?compact=1'), api('/api/departments'), api('/api/directory'),
     editor() ? api('/api/register?deleted=1&compact=1') : Promise.resolve([]), api('/api/register-catalog')]);
+  if(state.user?.id!==user || state.csrf!==csrf)return;
   const byCollection=new Map(collections.map(c=>[c.id,c]));
   for(const r of [...rows,...deleted]){const c=byCollection.get(r.collection_id);if(c){r.columns=c.columns;r.mappings=c.mappings;r.collection_name=c.name;}}
-  Object.assign(state,{collections,rows,departments:departmentList,directory,deleted,catalog});
+  Object.assign(state,{collections,rows,departments:departmentList,directory,deleted,catalog,fullLoaded:true,dashboardKey:null});
   for (const [selection, rows] of [[state.selected,state.rows],[state.deletedSelected,state.deleted]]) {
     const available=new Set(rows.map(r=>r.id));
     for (const id of selection) if (!available.has(id)) selection.delete(id);
@@ -189,8 +201,12 @@ async function start() {
     const me = await api('/api/me');
     state.user = me.user;
     state.csrf = me.csrf;
+    Object.assign(state,{fullLoaded:false,dashboard:null,dashboardKey:null,loadingWorkspace:null,workspaceTicket:null,dashboardTab:'actions',rows:[],deleted:[],collections:[],catalog:[],departments:[],directory:[]});
     if (!me.user) return login(me.setup);
-    await loadData();
+    if(state.page==='dashboard'){
+      [state.departments,state.directory,state.catalog]=await Promise.all([api('/api/departments'),api('/api/directory'),api('/api/register-catalog')]);
+      await loadDashboardData();
+    }else await loadData();
     render();
   } catch (err) { toast(err.message); }
 }
@@ -293,12 +309,13 @@ function navigateWorkspace(changes) {
     state.navigation.push(current);
     if (state.navigation.length>50) state.navigation.shift();
   }
-  Object.assign(state,next);render();
+  Object.assign(state,next);if(state.page==='dashboard')state.dashboardKey=null;render();
 }
 function backWorkspace() {
   if(state.page==='new')return closeNewDocument();
   if(state.page==='record')return closeRecord();
   Object.assign(state,state.navigation.pop()||{page:'dashboard',department:'',inboxScope:'all',collection:'',query:'',status:''});
+  if(state.page==='dashboard')state.dashboardKey=null;
   render();
 }
 function scopeLink(key,label,direction='',symbol='file',division='') {
@@ -307,7 +324,7 @@ function scopeLink(key,label,direction='',symbol='file',division='') {
 }
 function registerLinks(kind,division='') {
   if(kind==='internal')return scopeLink('internal-1','Incoming','incoming','file',division)+scopeLink('internal-1','Outgoing','outgoing','file',division)+scopeLink('internal-2','Travel Orders','','travel',division)+
-    (state.rows.some(r=>r.register_key==='internal-1'&&!r.internal_direction&&(!division||inDepartment(r,division)))?scopeLink('internal-1','Needs classification','unclassified','file',division):'');
+    ((state.page==='dashboard'?state.dashboard?.unclassified_divisions.includes(division):state.rows.some(r=>r.register_key==='internal-1'&&!r.internal_direction&&(!division||inDepartment(r,division))))?scopeLink('internal-1','Needs classification','unclassified','file',division):'');
   return state.catalog.filter(t=>t.kind===kind).map(t=>scopeLink(t.key,t.name,'','file',division)).join('');
 }
 function divisionNavigation(division) {
@@ -328,12 +345,30 @@ function divisionWorksheetFilters() {
     '<button type="button" data-register-key="'+key+'" data-direction="'+direction+'" data-division="'+esc(state.department)+'" aria-pressed="'+(state.registerKey===key&&state.internalDirection===direction)+'">'+label+'</button>').join('')+'</div>';
 }
 function render() {
+  // Open the dashboard without requesting the full active/deleted registers.
+  // On first navigation to existing register workflows, load their usual data.
+  const dashboard=state.page==='dashboard';
+  const needsLoad=dashboard?state.dashboardKey!==dashboardQuery():!state.fullLoaded;
+  if(needsLoad){
+    const key=dashboard?'dashboard:'+dashboardQuery():'register';
+    if(state.loadingWorkspace===key)return;
+    const ticket={key,user:state.user?.id};state.loadingWorkspace=key;state.workspaceTicket=ticket;
+    const content=$('content');if(content)content.innerHTML='<p class="action-empty" role="status">Loading workspace…</p>';
+    (dashboard?loadDashboardData():loadData()).then(()=>{
+      if(state.workspaceTicket!==ticket||state.user?.id!==ticket.user)return;
+      state.loadingWorkspace=null;render();
+    }).catch(error=>{
+      if(state.workspaceTicket!==ticket)return;
+      state.loadingWorkspace=null;toast(error.message);
+      if(content)content.innerHTML='<p class="action-empty" role="alert">Could not load workspace. '+esc(error.message)+'</p>'+button('Retry','retryworkspace');
+    });return;
+  }
   const sidebarScroll=document.querySelector('.sidebar-navigation')?.scrollTop||0;
   const u=state.user;
   $('app').innerHTML='<header class="app-header"><div class="header-right"><div class="header-profile">'+icon('user')+'<span>'+esc(u.name)+' · '+esc(u.department)+'</span></div></div></header><div class="workspace">'+
-    '<aside class="sidebar"><div class="sidebar-identity"><img src="/assets/ncsc-official-logo.webp" alt="Official NCSC seal"><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong><span>Regional Office I</span></div><div class="sidebar-navigation"><p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation"><div class="nav-section nav-section-primary">'+navItem('dashboard','Dashboard','grid')+navItem('documents',editor()?'Document Register':'Assigned documents','file',state.rows.filter(inPeriod).length)+'</div>'+
+    '<aside class="sidebar"><div class="sidebar-identity"><img src="/assets/ncsc-official-logo.webp" alt="Official NCSC seal"><small>Republic of the Philippines</small><strong>NATIONAL COMMISSION<br>OF SENIOR CITIZENS</strong><span>Regional Office I</span></div><div class="sidebar-navigation"><p class="nav-label">WORKSPACE</p><nav aria-label="Main navigation"><div class="nav-section nav-section-primary">'+navItem('dashboard','Dashboard','grid')+navItem('documents',editor()?'Document Register':'Assigned documents','file',(dashboard?state.dashboard.total:state.rows.filter(inPeriod).length))+'</div>'+
     '<div class="nav-section nav-section-registers">'+['internal','external'].map(kind=>'<div class="register-nav"><button type="button" class="nav-item register-toggle" data-toggle-register="'+kind+'" aria-expanded="'+state[kind+'Open']+'" aria-controls="'+kind+'Worksheets">'+icon('folder')+'<strong>'+ (kind==='internal'?'Internal':'External')+'</strong><span class="nav-chevron">'+icon('chevron')+'</span></button><div id="'+kind+'Worksheets" class="worksheet-links" '+(!state[kind+'Open']?'hidden':'')+'>'+registerLinks(kind)+'</div></div>').join('')+'</div>'+
-    (u.role==='staff'?'<div class="nav-section">'+['personal','department','interdivision'].map((scope,i)=>'<button class="nav-item" data-inbox-scope="'+scope+'">'+icon(i===0?'user':'folder')+['My Assignments','Division Inbox','Inter-Division Routing'][i]+'</button>').join('')+'</div>':'<div class="nav-section nav-section-records"><button class="nav-item register-toggle" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(divisionNavigation).join('')+'</div>'+ (editor()?navItem('imports','Imported Files','upload')+'<button class="nav-item" data-inbox-scope="classification">'+icon('folder')+'Needs Classification<span class="count">'+state.rows.filter(r=>inInbox(r,'classification')).length+'</span></button>':'')+'</div>')+
+    (u.role==='staff'?'<div class="nav-section">'+['personal','department','interdivision'].map((scope,i)=>'<button class="nav-item" data-inbox-scope="'+scope+'">'+icon(i===0?'user':'folder')+['My Assignments','Division Inbox','Inter-Division Routing'][i]+'</button>').join('')+'</div>':'<div class="nav-section nav-section-records"><button class="nav-item register-toggle" data-action="departments" aria-expanded="'+state.departmentsOpen+'" aria-controls="departmentsMenu">'+icon('folder')+'Divisions<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="departmentsMenu" class="settings-items" '+(!state.departmentsOpen?'hidden':'')+'>'+state.departments.map(divisionNavigation).join('')+'</div>'+ (editor()?navItem('imports','Imported Files','upload')+'<button class="nav-item" data-inbox-scope="classification">'+icon('folder')+'Needs Classification<span class="count">'+(dashboard?state.dashboard.classification:state.rows.filter(r=>inInbox(r,'classification')).length)+'</span></button>':'')+'</div>')+
     '<div class="nav-settings"><button class="nav-item register-toggle" data-action="settings" aria-expanded="'+state.settingsOpen+'" aria-controls="settingsMenu">'+icon('settings')+'Settings<span class="nav-chevron">'+icon('chevron')+'</span></button><div id="settingsMenu" class="settings-items" '+(!state.settingsOpen?'hidden':'')+'>'+(u.role==='admin'?navItem('accounts','Account Management','users'):'')+'<button class="nav-item" data-action="password">'+icon('lock')+'Change password</button><button class="nav-item" data-action="guide">'+icon('help')+'User Guide</button>'+(editor()?navItem('deleted','Deleted Documents','trash'):'')+'</div></div></nav></div><div class="sidebar-bottom"><div class="profile"><span class="avatar">'+esc(u.department)+'</span><div><strong>'+esc(u.name)+'</strong><small>'+esc(u.username)+' · '+esc(u.department)+'</small></div></div><button class="nav-item logout-item" data-action="logout">'+icon('logout')+'Log out</button></div></aside><main class="content" id="content" data-page="'+esc(state.page)+'"></main></div>';
   if(state.page==='record'){
     document.querySelector('.app-header').classList.add('registry-header');
@@ -369,36 +404,85 @@ function statsMarkup() {
 }
 const inRegister = r => (!state.registerKind || r.register_kind===state.registerKind) && (!state.registerKey || r.register_key===state.registerKey) && (!state.internalDirection || (state.internalDirection==='unclassified'?!r.internal_direction:r.internal_direction===state.internalDirection));
 function registerCard(kind) {
-  const rows=state.rows.filter(r=>inPeriod(r)&&r.register_kind===kind);
+  const d=state.dashboard;
   const entries=kind==='internal'?[
     {key:'internal-1',name:'Incoming',direction:'incoming'}, {key:'internal-1',name:'Outgoing',direction:'outgoing'},
     {key:'internal-2',name:'Travel Orders',direction:''},
-    ...(rows.some(r=>r.register_key==='internal-1'&&!r.internal_direction)?[{key:'internal-1',name:'Needs classification',direction:'unclassified'}]:[])
+    ...(d.registers['internal-1:unclassified']?[{key:'internal-1',name:'Needs classification',direction:'unclassified'}]:[])
   ]:state.catalog.filter(t=>t.kind===kind);
-  return '<section class="card register-card"><div class="card-head"><span class="register-emblem">'+icon('folder')+'</span><div><h2>'+ (kind==='internal'?'Internal Documents':'External Documents')+'</h2><small>'+(kind==='internal'?'Office records':'External correspondence')+'</small></div><span class="register-total">'+rows.length+'</span></div><div class="register-card-links">'+entries.map(t=>'<button type="button" data-register-key="'+esc(t.key)+'" data-direction="'+(t.direction||'')+'">'+icon(t.key==='internal-2'?'travel':'file')+'<span>'+esc(t.name)+'</span><b>'+rows.filter(r=>r.register_key===t.key&&(!t.direction||(t.direction==='unclassified'?!r.internal_direction:r.internal_direction===t.direction))).length+'</b></button>').join('')+'</div></section>';
+  return '<section class="card register-card"><div class="card-head"><span class="register-emblem">'+icon('folder')+'</span><div><h2>'+ (kind==='internal'?'Internal Documents':'External Documents')+'</h2><small>'+(kind==='internal'?'Office records':'External correspondence')+'</small></div><span class="register-total">'+(d.kinds[kind]||0)+'</span></div><div class="register-card-links">'+entries.map(t=>'<button type="button" data-register-key="'+esc(t.key)+'" data-direction="'+(t.direction||'')+'">'+icon(t.key==='internal-2'?'travel':'file')+'<span>'+esc(t.name)+'</span><b>'+(d.registers[t.key+(t.direction?':'+t.direction:'')]||0)+'</b></button>').join('')+'</div></section>';
 }
 function divisionFolders() {
-  const summaries=state.departments.map(d=>({...d,count:state.rows.filter(r=>inPeriod(r)&&inDepartment(r,d.code)).length}));
-  const unassigned=state.rows.filter(r=>inPeriod(r)&&!r.departments?.length).length;
+  const summaries=state.departments.map(d=>({...d,count:state.dashboard.divisions[d.code]||0}));
+  const unassigned=state.dashboard.divisions.__unassigned__||0;
   if(unassigned)summaries.push({code:'__unassigned__',name:'Awaiting division assignment',count:unassigned});
   return summaries.map(d=>'<button type="button" class="department-summary division-folder" data-department="'+esc(d.code)+'" aria-label="Open '+esc(d.code)+'; '+d.count+' documents"><span class="folder-mini"><span class="division-folder-art" aria-hidden="true"><span class="division-folder-back"></span><span class="division-folder-paper paper-one"></span><span class="division-folder-paper paper-two"></span><span class="division-folder-front"><span class="division-folder-code">'+esc(d.code==='__unassigned__'?'To assign':d.code)+'</span><span class="division-folder-open">'+icon('chevron')+'</span></span></span></span><span class="department-summary-copy"><strong>'+esc(d.code==='__unassigned__'?'Unassigned':d.code)+'</strong><small>'+esc(d.name)+'</small><span class="division-folder-count">'+d.count+' documents</span></span></button>').join('');
 }
+const dailyMetrics=[
+  ['received','Received','file','','Documents with an explicit Date Received on the activity date. A Hard Copy Routed value is not a receipt date.'],
+  ['registered','Registered','clock','orange','Documents manually registered on the activity date; bulk workbook imports are separate.'],
+  ['forwarded','Forwarded','clock','orange','Documents with a recorded routing event on the activity date.'],
+  ['acknowledged','Acknowledged','check','green','Documents with a recorded acknowledgement on the activity date.'],
+  ['updated','Updated','file','','Documents saved on the activity date.'],
+  ['completed','Completed','edit','red','Documents whose status changed to Completed on the activity date. Historical completion dates are not guessed.']
+];
+const dashboardActions={
+  classification:['Needs Classification','Review records needing register or division classification.','file',''],
+  routing:['Awaiting Routing','Route documents explicitly marked for routing with no recipient.','clock','orange'],
+  unacknowledged:['Unacknowledged Assignments','Follow up on current assignments without acknowledgement.','check','orange'],
+  my_unacknowledged:['New Assignments','Acknowledge documents sent to you or shared with your division.','check','green'],
+  followups:['My Follow-ups','Review assigned pending, ongoing, comment or signature documents.','file','orange'],
+  deadlines:['Deadline Monitoring','Review overdue documents and deadlines within the next 7 days.','clock','green']
+};
+const activityLabels={received:'Received',registered:'Registered',forwarded:'Forwarded',acknowledged:'Acknowledged',updated:'Updated',completed:'Completed',imported:'Imported',classified:'Classified'};
+function dashboardStats(){
+  const d=state.dashboard, isToday=d.day===d.today;
+  return '<section class="stats dashboard-stats" aria-label="Document activity for '+esc(d.day)+'">'+dailyMetrics.map(([key,label,symbol,color,description])=>
+    '<button class="stat" data-dashboard-detail="'+key+'" title="'+esc(description)+'"><span><span class="label">'+label+(isToday?' Today':'')+'</span><strong>'+d.metrics[key]+'</strong></span><span class="stat-icon '+color+'">'+icon(symbol)+'</span></button>').join('')+'</section>';
+}
+function dashboardType(r){
+  return '<span class="dashboard-type '+r.kind.toLowerCase()+'">'+esc(r.kind)+'</span>';
+}
+function actionCenter(){
+  const d=state.dashboard, recent=state.dashboardTab==='recent';
+  const tabs='<div class="action-tabs" role="group" aria-label="Action Center"><button type="button" data-dashboard-tab="actions" aria-pressed="'+!recent+'">Action Items</button><button type="button" data-dashboard-tab="recent" aria-pressed="'+recent+'">Recent Activity</button></div>';
+  const content=recent?'<div class="action-recent" aria-label="Recent activity on '+esc(d.day)+'">'+(d.recent.length?d.recent.map(r=>
+    '<button type="button" class="recent-row" data-record="'+esc(r.id)+'"><span class="recent-event">'+esc(activityLabels[r.activity])+'</span><span class="recent-subject">'+esc(r.subject)+'</span>'+dashboardType(r)+'<time>'+esc(new Intl.DateTimeFormat('en-PH',{timeZone:'Asia/Manila',hour:'numeric',minute:'2-digit'}).format(new Date(r.at)))+'</time>'+icon('chevron')+'</button>').join(''):'<p class="action-empty">No recorded activity on this date.</p>')+'</div>':
+    '<div class="action-items">'+Object.entries(d.actions).map(([key,count])=>{
+      const [label,description,symbol,color]=dashboardActions[key];
+      return '<button type="button" class="action-item" data-dashboard-detail="'+key+'"><span class="action-icon '+color+'">'+icon(symbol)+'</span><span class="action-copy"><strong>'+label+'</strong><small>'+description+'</small></span><span class="action-count">'+count+'</span>'+icon('chevron')+'</button>';
+    }).join('')+'</div>';
+  return '<section class="card work-queue action-center"><div class="card-head"><h2>'+icon('file')+'Action Center</h2>'+tabs+'<small class="action-date">'+(recent?esc(d.day):'Current tasks')+'</small></div>'+content+'</section>';
+}
+async function dashboardDetail(key,page=1){
+  const entry=dailyMetrics.find(m=>m[0]===key), label=entry?entry[1]:dashboardActions[key][0], description=entry?entry[4]:dashboardActions[key][1];
+  const scope=entry?' · '+state.dashboard.day:' · Current tasks';
+  modal(label+' documents',description+scope,'<p role="status">Loading documents…</p>',button('Close','close'),'wide');
+  const loading=$('dialog').querySelector('.dialog-body');
+  try{
+    const d=await api('/api/dashboard?'+dashboardQuery({metric:key,page}));
+    if(!$('dialog').open || state.page!=='dashboard' || $('dialog').querySelector('.dialog-body')!==loading)return;
+    const pages=Math.max(1,Math.ceil(d.total/d.page_size));
+    const rows=d.rows.map(r=>'<tr><td><button class="subject-link" data-record="'+esc(r.id)+'">'+esc(r.subject)+'</button><small class="dashboard-reference">'+esc(r.reference)+'</small></td><td>'+dashboardType(r)+'</td><td>'+esc(r.worksheet)+(r.direction?' · '+esc(r.direction):'')+'</td><td>'+pill(r.status)+'</td>'+(key==='deadlines'?'<td>'+esc(r.deadline||'—')+'</td>':'')+'</tr>').join('');
+    const table='<div class="table-wrap" tabindex="0" aria-label="Matching documents"><table><thead><tr><th>Subject / Reference</th><th>Register</th><th>Worksheet</th><th>Status</th>'+(key==='deadlines'?'<th>Deadline</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+    const pager='<div class="dashboard-pages"><span>'+d.total+' matching documents · Page '+d.page+' of '+pages+'</span><button class="btn" data-dashboard-detail="'+key+'" data-dashboard-page="'+(page-1)+'" '+(page<=1?'disabled':'')+'>Previous</button><button class="btn" data-dashboard-detail="'+key+'" data-dashboard-page="'+(page+1)+'" '+(page>=pages?'disabled':'')+'>Next</button></div>';
+    modal(label+' documents',description+scope,(d.rows.length?table:'<p class="action-empty">No matching documents.</p>')+pager,button('Close','close'),'wide');
+  }catch(error){if($('dialog').open && $('dialog').querySelector('.dialog-body')===loading)showError(error);}
+}
 function renderDashboard() {
   if(state.user.role==='staff')return renderStaffDashboard();
-  const rows=state.rows.filter(inPeriod);
-  const queue=[...rows].sort(compareDates).filter(r=>statusOf(r)!=='Completed').slice(0,20);
-  $('content').innerHTML=pageHeading('Dashboard',departmentName(state.user.department),yearFilter()+dateFilter()+(editor()?button('New document','new','','plus')+button('Import file','import','primary','upload'):button('Refresh','refresh','','refresh')))+statsMarkup()+
-    '<div class="desk-dashboard"><div class="register-overview">'+registerCard('internal')+registerCard('external')+'<section class="card desk-divisions"><div class="card-head"><h2>'+icon('users')+'Division Summary</h2></div><div class="division-summary-list">'+divisionFolders()+'</div></section></div><section class="card work-queue"><div class="card-head"><h2>'+icon('file')+'Work Queue (For Action)</h2>'+button('View register','register','link')+'</div><div class="table-wrap" tabindex="0" aria-label="Documents for action"><table><thead><tr><th>No.</th><th>Date Received</th><th>From</th><th>Subject</th><th>Requested Action/s</th><th>Forwarded To</th><th>Status</th></tr></thead><tbody>'+queue.map((r,i)=>'<tr><td>'+rowNumber(r,i)+'</td><td>'+esc(r.cells[r.columns.find(c=>normalize(c)==='datereceived')]||'—')+'</td><td>'+esc(r.cells[r.columns.find(c=>normalize(c)==='from')]||'—')+'</td><td><button class="subject-link" data-record="'+r.id+'">'+esc(subjectOf(r))+'</button></td><td>'+esc(r.cells[r.mappings.action]||'—')+'</td><td>'+esc(r.cells[r.columns.find(c=>normalize(c)==='forwardedto')]||'—')+'</td><td>'+pill(statusOf(r))+'</td></tr>').join('')+(queue.length?'':'<tr><td colspan="7"><div class="empty"><h2>No documents yet</h2><p>Import your workbook or register a document to begin.</p></div></td></tr>')+'</tbody></table></div></section></div>';
+  $('content').innerHTML=pageHeading('Dashboard',departmentName(state.user.department),yearFilter()+dateFilter()+(editor()?button('New document','new','','plus')+button('Import file','import','primary','upload'):button('Refresh','refresh','','refresh')))+dashboardStats()+
+    '<div class="desk-dashboard"><div class="register-overview">'+registerCard('internal')+registerCard('external')+'<section class="card desk-divisions"><div class="card-head"><h2>'+icon('users')+'Division Summary</h2></div><div class="division-summary-list">'+divisionFolders()+'</div></section></div>'+actionCenter()+'</div>';
 }
 function renderStaffDashboard() {
   const sections=[['personal','My Assignments','Documents assigned specifically to your account.'],['department','Division Inbox','Documents shared with your division, with no selected personnel in that division.'],['interdivision','Inter-Division Routing','Documents routed to multiple divisions that you can access.']];
-  $('content').innerHTML=pageHeading('Dashboard',departmentName(state.user.department),yearFilter()+dateFilter()+button('Refresh','refresh','','refresh'))+statsMarkup()+
-    '<div class="staff-inboxes workspace-panel">'+sections.map(([scope,title,description])=>{
-      const rows=state.rows.filter(r=>inPeriod(r)&&inInbox(r,scope));
-      return '<section class="card"><div class="card-head"><div><h2>'+title+' <span class="inbox-total">'+rows.length+'</span></h2><small>'+description+'</small></div><button class="btn link" data-inbox-scope="'+scope+'">View all</button></div>'+
-        '<div class="inbox-summary"><span>'+rows.filter(r=>r.is_new).length+' new · '+rows.filter(r=>statusOf(r)==='Pending').length+' pending · '+rows.filter(r=>statusOf(r)==='Completed').length+' completed</span></div>'+
-        (rows.length?'<div class="assignment-list">'+rows.slice(0,5).map(r=>'<button type="button" class="assignment-card" data-record="'+r.id+'">'+newBadge(r)+'<strong>'+esc(subjectOf(r))+'</strong><small>'+esc(refOf(r))+'</small>'+pill(statusOf(r))+'</button>').join('')+'</div>':'<div class="account-group-empty">No '+(scope==='personal'?'personal assignments':scope==='interdivision'?'inter-division documents':'shared division documents')+' yet.</div>')+'</section>';
-    }).join('')+'</div>';
+  $('content').innerHTML=pageHeading('Dashboard',departmentName(state.user.department),yearFilter()+dateFilter()+button('Refresh','refresh','','refresh'))+dashboardStats()+
+    '<div class="desk-dashboard"><div class="staff-inboxes workspace-panel">'+sections.map(([scope,title,description])=>{
+      const r=state.dashboard.inboxes[scope];
+      return '<section class="card"><div class="card-head"><div><h2>'+title+' <span class="inbox-total">'+r.total+'</span></h2><small>'+description+'</small></div><button class="btn link" data-inbox-scope="'+scope+'">View all</button></div>'+
+        '<div class="inbox-summary"><span>'+r.new+' new · '+r.pending+' pending · '+r.completed+' completed</span></div>'+
+        (r.rows.length?'<div class="assignment-list">'+r.rows.map(doc=>'<button type="button" class="assignment-card" data-record="'+esc(doc.id)+'">'+newBadge(doc)+'<strong>'+esc(doc.subject)+'</strong><small>'+esc(doc.reference)+'</small>'+pill(doc.status)+'</button>').join('')+'</div>':'<div class="account-group-empty">No assignments yet.</div>')+'</section>';
+    }).join('')+'</div>'+actionCenter()+'</div>';
 }
 function emptyMarkup(deleted = false) {
   return '<div class="empty"><div class="empty-icon">' + icon(deleted ? 'trash' : 'folder') + '</div><h2>' +
@@ -900,7 +984,7 @@ async function openRecord(id, tab = 'details', editing = false) {
 }
 function closeRecord(force=false){
   if(!force&&state.dirty&&!window.confirm('Discard unsaved changes to this document?'))return;
-  state.dirty=false;state.editing=false;Object.assign(state,state.recordReturn||{page:'documents'});render();
+  state.dirty=false;state.editing=false;Object.assign(state,state.recordReturn||{page:'documents'});if(state.page==='dashboard')state.dashboardKey=null;render();
 }
 function fieldKind(column, mappings) {
   if (isRowNumber(column)) return 'number';
@@ -1440,6 +1524,8 @@ document.addEventListener('click', async e => {
   const target = e.target.closest('button');
   if (!target) return;
   try {
+    if(target.dataset.dashboardTab){state.dashboardTab=target.dataset.dashboardTab;renderDashboard();document.querySelector('[data-dashboard-tab="'+state.dashboardTab+'"]')?.focus();return;}
+    if(target.dataset.dashboardDetail)return await dashboardDetail(target.dataset.dashboardDetail,Number(target.dataset.dashboardPage||1));
     if(target.hasAttribute('data-sort-date')){state.sortColumn=target.dataset.sortDate;drawRows();return;}
     if(target.hasAttribute('data-division-kind')){navigateWorkspace({page:'documents',department:target.dataset.division,registerKind:target.dataset.divisionKind,registerKey:'',internalDirection:'',collection:'',sortColumn:'',query:'',status:'',inboxScope:'all'});return;}
     if(target.dataset.registerKey){const item=state.catalog.find(t=>t.key===target.dataset.registerKey);navigateWorkspace({page:'documents',registerKind:item.kind,registerKey:item.key,internalDirection:target.dataset.direction||'',sortColumn:'',collection:'',department:target.dataset.division||'',inboxScope:'all',query:'',status:''});return;}
@@ -1609,7 +1695,8 @@ document.addEventListener('click', async e => {
       case 'adddepartment': addDepartment(); break;
       case 'guide': guide(); break;
       case 'clear': state.collection = ''; state.query = ''; state.status = ''; state.year='';state.date=''; render(); break;
-      case 'refresh': await loadData(); render(); toast('Register refreshed.'); break;
+      case 'retryworkspace': render();break;
+      case 'refresh': if(state.page==='dashboard'){state.dashboardKey=null;render();}else{await loadData();render();toast('Register refreshed.');} break;
       case 'printselected': printSlips(selectedRows().map(r=>r.id)); break;
       case 'selectmode': if(state.page==='deleted')state.deletedSelecting=!state.deletedSelecting;else state.selecting=!state.selecting; renderDocuments(); break;
       case 'selectshown': for (const row of filteredRows()) documentSelection().add(row.id); drawRows(); break;
